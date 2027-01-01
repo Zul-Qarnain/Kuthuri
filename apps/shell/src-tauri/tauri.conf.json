@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kuthuri",
+  "version": "0.1.0",
+  "identifier": "com.kuthuri.app",
+  "build": {
+    "frontendDist": "../../web/build",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm --prefix ../web run dev",
+    "beforeBuildCommand": "ADAPTER=static npm --prefix ../web run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Kuthuri",
+        "width": 1280,
+        "height": 832,
+        "minWidth": 360,
+        "minHeight": 640,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://localhost:8080 https: ws://localhost:5173; img-src 'self' data: asset: http://asset.localhost https://images.unsplash.com https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; script-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ]
+  }
+}

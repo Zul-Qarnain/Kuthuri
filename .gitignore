@@ -1,0 +1,8 @@
+/target
+*.db*
+.env
+node_modules/
+.svelte-kit/
+apps/web/build/
+apps/shell/src-tauri/target
+.DS_Store

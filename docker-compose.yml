@@ -1,0 +1,25 @@
+# Production database path only. Local development uses SQLite (see .env.example);
+# no Docker daemon is needed for the MVP dev loop.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: kuthuri-postgres
+    environment:
+      POSTGRES_DB: kuthuri
+      POSTGRES_USER: kuthuri
+      POSTGRES_PASSWORD: kuthuri_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - kuthuri_postgres_data:/var/lib/postgresql/data
+      # Schema-only bootstrap; see db/postgres/0001_init.sql and db/README.md.
+      - ./db/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kuthuri -d kuthuri"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  kuthuri_postgres_data:

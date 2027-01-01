@@ -7,6 +7,7 @@
   import {
     AREAS,
     PROPERTY_TYPES,
+    type Listing,
     type ListingFilters,
     type ListingKind,
     type PropertyType
@@ -76,9 +77,13 @@
     { label: '4+', value: 4 }
   ];
 
-  // Price pins positioned from real listing coordinates
+  // Price pins positioned from real listing coordinates, clamped so pins stay
+  // fully inside the map panel (the pin is centered on its point).
   const pins = $derived.by(() => {
-    const items = data.items;
+    const items = data.items.filter(
+      (l): l is Listing & { lat: number; lng: number } =>
+        typeof l.lat === 'number' && typeof l.lng === 'number'
+    );
     if (items.length === 0) return [];
     const lats = items.map((l) => l.lat);
     const lngs = items.map((l) => l.lng);
@@ -88,11 +93,12 @@
     const maxLng = Math.max(...lngs);
     const latSpan = maxLat - minLat || 1;
     const lngSpan = maxLng - minLng || 1;
+    const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
     return items.slice(0, 8).map((l) => ({
       id: l.id,
       price: formatPriceShort(l.price_bdt, l.kind),
-      left: 10 + ((l.lng - minLng) / lngSpan) * 80,
-      top: 10 + ((maxLat - l.lat) / latSpan) * 80
+      left: clamp(12 + ((l.lng - minLng) / lngSpan) * 76, 12, 88),
+      top: clamp(10 + ((maxLat - l.lat) / latSpan) * 80, 10, 90)
     }));
   });
 
@@ -283,7 +289,7 @@
         </span>
 
         {#each pins as pin (pin.id)}
-          <a href="/listings/{pin.id}" class="map-pin" style="left: {pin.left}%; top: {pin.top};">
+          <a href="/listings/{pin.id}" class="map-pin" style="left: {pin.left}%; top: {pin.top}%;">
             {pin.price}
           </a>
         {/each}

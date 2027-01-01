@@ -57,11 +57,16 @@
     color: #783111;
   }
 
+  .stat-text {
+    min-width: 0;
+  }
+
   .stat-value {
     font-size: 24px;
     font-weight: 800;
     color: var(--primary);
     letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
   }
 
   .stat-label {

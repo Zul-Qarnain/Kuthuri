@@ -1,8 +1,9 @@
-# Production database path only. Local development uses SQLite (see .env.example);
-# no Docker daemon is needed for the MVP dev loop.
+# Optional Postgres schema provisioning for the Drizzle repository work.
+# The zero-setup TypeScript development server uses its in-memory store and does
+# not need Docker. See apps/api/README.md and db/README.md.
 services:
   db:
-    image: postgis/postgis:16-3.4
+    image: postgres:16
     container_name: kuthuri-postgres
     environment:
       POSTGRES_DB: kuthuri
@@ -12,8 +13,8 @@ services:
       - "5432:5432"
     volumes:
       - kuthuri_postgres_data:/var/lib/postgresql/data
-      # Schema-only bootstrap; see db/postgres/0001_init.sql and db/README.md.
-      - ./db/postgres:/docker-entrypoint-initdb.d:ro
+      # Apply the current Drizzle Postgres migration on first container start.
+      - ./apps/api/src/db/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U kuthuri -d kuthuri"]
       interval: 10s

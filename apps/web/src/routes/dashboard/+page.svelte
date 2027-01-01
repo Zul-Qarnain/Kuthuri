@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getConversations, getFavorites, getViewings, logout } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
-  import { formatDateTime, timeAgo } from '$lib/format';
+  import { capitalize, formatDateTime, timeAgo } from '$lib/format';
   import Icon from '$lib/components/Icon.svelte';
   import ListingCard from '$lib/components/ListingCard.svelte';
   import StatCard from '$lib/components/StatCard.svelte';
@@ -89,12 +89,14 @@
       <StatCard label="Saved homes" value={favorites.length} icon="heart" tone="terracotta" />
       <StatCard label="Viewings" value={viewings.length} icon="calendar" tone="accent" />
       <StatCard label="Conversations" value={conversations.length} icon="message" tone="green" />
-      <StatCard
-        label="Account"
-        value={auth.user ? auth.user.roles[0] : 'Guest'}
-        icon="user"
-        tone="green"
-      />
+      <div class="account-cell">
+        <StatCard
+          label="Account"
+          value={auth.user ? capitalize(auth.user.roles[0]) : 'Guest'}
+          icon="user"
+          tone="green"
+        />
+      </div>
     </section>
 
     <section class="section" aria-label="Saved homes">
@@ -262,9 +264,15 @@
 
   .stats-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 20px;
     margin-bottom: 40px;
+  }
+
+  /* Keeps StatCard as the direct grid item on desktop; on mobile the Account
+     card spans both columns so the role label never overflows. */
+  .account-cell {
+    display: contents;
   }
 
   .section {
@@ -351,7 +359,7 @@
 
   @media (max-width: 1024px) {
     .stats-grid {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .two-col {
@@ -362,8 +370,13 @@
 
   @media (max-width: 640px) {
     .stats-grid {
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
+    }
+
+    .account-cell {
+      display: block;
+      grid-column: 1 / -1;
     }
 
     .dash-head h1 {

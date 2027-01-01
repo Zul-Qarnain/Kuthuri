@@ -4,5 +4,6 @@
 node_modules/
 .svelte-kit/
 apps/web/build/
-apps/shell/src-tauri/target
+apps/api/dist/
+apps/desktop-gpui/target/
 .DS_Store

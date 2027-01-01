@@ -50,7 +50,10 @@
         <a href="/login" class="signin">Sign in</a>
       {/if}
 
-      <a href="/owner/new" class="btn btn-primary btn-sm list-btn">List your home</a>
+      <a href="/owner/new" class="btn btn-primary btn-sm list-btn">
+        <span class="cta-full">List your home</span>
+        <span class="cta-short">List home</span>
+      </a>
     </div>
   </div>
 </header>
@@ -169,6 +172,15 @@
     color: var(--primary);
   }
 
+  .list-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .cta-short {
+    display: none;
+  }
+
   @media (max-width: 900px) {
     .main-nav {
       display: none;
@@ -180,6 +192,14 @@
     .role-link,
     .demo-pill {
       display: none;
+    }
+
+    .cta-full {
+      display: none;
+    }
+
+    .cta-short {
+      display: inline;
     }
 
     .header-inner {

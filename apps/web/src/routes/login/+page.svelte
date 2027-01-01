@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import { requestOtp, verifyOtp } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
+  import { imgFallback } from '$lib/image';
   import Icon from '$lib/components/Icon.svelte';
   import Logo from '$lib/components/Logo.svelte';
 
@@ -121,6 +122,8 @@
           <img
             src="https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1200&q=80"
             alt="A warm, sunlit Dhaka apartment living room with plants and teak furniture"
+            loading="eager"
+            {@attach imgFallback}
           />
         </div>
       </div>

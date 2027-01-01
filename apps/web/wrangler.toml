@@ -1,0 +1,11 @@
+# Cloudflare Pages deployment for the Kuthuri web app (apps/web).
+# Build with: ADAPTER=cloudflare npm run build
+# The adapter writes the Pages output to .svelte-kit/cloudflare.
+# Preview locally with: npx wrangler pages dev .svelte-kit/cloudflare
+name = "kuthuri-web"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = ".svelte-kit/cloudflare"
+
+# Public runtime env (set in the Cloudflare dashboard or .dev.vars):
+#   PUBLIC_API_URL=https://api.example.com   # API base; /api/v1 is appended automatically
+# No secrets are stored here.

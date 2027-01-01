@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ensureFavoritesLoaded, favoriteIds, toggleFavorite } from '$lib/api';
   import { formatPrice } from '$lib/format';
+  import { imgFallback } from '$lib/image';
   import type { Listing } from '$lib/types';
   import Icon from './Icon.svelte';
 
@@ -22,7 +23,7 @@
 
 <a href="/listings/{listing.id}" class="listing-card card card-hover">
   <div class="photo">
-    <img src={listing.images[0]} alt={listing.title} loading="lazy" />
+    <img src={listing.images[0]} alt={listing.title} loading="lazy" {@attach imgFallback} />
     {#if listing.owner.verified}
       <span class="badge badge-verified verified">
         <Icon name="shield" size={13} />
@@ -138,16 +139,22 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    flex-wrap: wrap;
   }
 
   .price {
     font-size: 20px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .kind-chip {
     background: var(--tint);
     color: var(--tint-ink);
     font-weight: 600;
+    flex-shrink: 0;
   }
 
   .title {
@@ -179,7 +186,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
     margin-top: auto;
     padding-top: 14px;
     border-top: 1px solid var(--border);
@@ -192,6 +200,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    white-space: nowrap;
   }
 
   .facts :global(svg) {

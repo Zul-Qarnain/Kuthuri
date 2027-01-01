@@ -2,148 +2,171 @@
 
 **Kuthuri (কুঠুরি — "store room")** is a Bangladesh home rental and buy/sell platform — find a place to rent, list your property, or browse homes for sale, all in one place.
 
-## Stakeholders
+## Vision
 
-| Role | What they do |
-|------|--------------|
-| **Customer** | Search listings, save favorites, book viewings, message owners |
-| **Homeowner** | Create and manage listings, approve/reject interest, chat with customers |
-| **Admin** | Moderate listings (approve/reject), view platform stats and users |
-| **Broker** *(planned)* | Act on behalf of owners/customers — not yet in the MVP |
+One shared product and API contract across a responsive web app and native desktop/mobile experiences. Web and API can deploy on free tiers; native clients use the same domain model and design identity without being webviews.
 
 ## Stack
 
-- **Web app** — SvelteKit (Svelte 5 + TypeScript), SSR by default; static SPA build for the desktop shell
-- **Desktop/mobile shells** — Tauri 2 wrapping the web build (Windows, Linux, macOS; Android/iOS planned)
-- **API** — Rust, Axum 0.8, SQLx
-- **Database** — SQLite for local dev; PostgreSQL + PostGIS in production (see `docker-compose.yml`, `db/`)
+| Surface | Technology | Hosting / status |
+| --- | --- | --- |
+| Web | TypeScript SvelteKit, Svelte 5 | Vercel or Cloudflare Pages; Node adapter for local/self-hosted use |
+| API | TypeScript + Hono | Cloudflare Workers or Vercel functions; Node locally |
+| Database | PostgreSQL via Neon/Supabase, Drizzle schema/migrations | Free-tier Postgres; current runtime is seeded in-memory, see persistence note |
+| Media | Cloudflare R2 | Later phase |
+| Desktop Win/Linux/macOS | Rust GPUI native UI | Standalone `apps/desktop-gpui` scaffold; GPUI 0.3 pre-1.0 risk |
+| Android | Rust native evaluation, then Kotlin Jetpack Compose fallback if needed | Evaluation/README only; no fake build |
+| iOS | Swift SwiftUI | Unbuilt source scaffold for Xcode/macOS; optional UniFFI later |
 
 ## Repository structure
 
-```
+```text
 Kuthuri/
-├── crates/
-│   ├── core/            # Shared domain models (kuthuri-core)
-│   └── api/             # Axum HTTP API (kuthuri-api), SQLite via SQLx
 ├── apps/
-│   ├── web/             # SvelteKit web app (Vite, port 5173, proxies /api -> :8080)
-│   └── shell/           # Tauri 2 desktop shell (see apps/shell/README.md)
-├── db/
-│   ├── migrations/      # SQLite migrations (0001_init.sql)
-│   ├── postgres/        # PostgreSQL/PostGIS bootstrap schema
-│   └── README.md
-├── docker-compose.yml   # Production Postgres+PostGIS (not needed for dev)
-├── .env.example         # All configuration variables (copy to .env)
-└── Cargo.toml           # Rust workspace
+│   ├── api/             # TypeScript + Hono API (Node, Workers, Vercel)
+│   ├── web/             # SvelteKit web app (Vite, port 5173)
+│   ├── desktop-gpui/    # Standalone Rust GPUI desktop scaffold
+│   ├── ios/             # Unbuilt SwiftUI source scaffold
+│   └── android/         # Rust Android evaluation and Compose fallback notes
+├── docs/
+│   ├── ARCHITECTURE.md  # Platform decisions and shared contract
+│   └── DEPLOY.md        # Free-tier deployment steps
+├── db/                  # Legacy schema references and database notes
+├── .env.example         # Configuration examples, no real secrets
+└── rust-toolchain.toml  # Stable Rust for the optional GPUI crate
 ```
 
 ## Prerequisites
 
-- **Rust** stable toolchain, installed via [rustup](https://rustup.rs) (see `rust-toolchain.toml`)
-- **Node.js 24** + npm (for the web app and Tauri CLI)
+- **Node.js 24** + npm for the web app and API.
+- **Rust stable** for the optional GPUI desktop crate; GPUI 0.3 uses edition 2024 and has pre-1.0 compatibility risk.
+- **Xcode on macOS** to open/build the iOS scaffold.
+- Android SDK/Gradle only when implementing the selected Android fallback; no Android project is built in this phase.
 
-## Running locally
+## Run locally
 
-### 1. API (Rust, port 8080)
+### 1. TypeScript API (port 8080)
 
 ```bash
-KUTHURI_DEV_OTP=1 cargo run -p kuthuri-api
+cd apps/api
+npm ci
+KUTHURI_DEV_OTP=1 npm run dev
 ```
 
-- Listens on port **8080** (override with `PORT`).
-- Configuration is via environment variables — see [`.env.example`](.env.example) for all of them (`DATABASE_URL`, `KUTHURI_JWT_SECRET`, `KUTHURI_DEV_OTP`, `KUTHURI_CORS_ORIGINS`, …). Defaults work for local dev with a SQLite file.
-- `KUTHURI_DEV_OTP=1` makes the API **return the OTP code in the response** (`dev_code` field) so you can sign in during development. Never enable this in production.
+- Listens on **8080** by default. If occupied, use `PORT=8081 npm run dev` and point clients at that port.
+- `KUTHURI_DEV_OTP=1` returns `dev_code` for local sign-in. Never enable it in production.
+- The zero-setup store is seeded in-memory and resets on restart. `DATABASE_URL` currently provisions the Drizzle Postgres schema only; it does not select a persistent repository. The top next step is a Postgres-backed `Store` selected by that variable.
+- See [`apps/api/README.md`](apps/api/README.md) for configuration and deployment details.
 
-### 2. Web app (SvelteKit, port 5173)
+For a compiled Node server:
+
+```bash
+cd apps/api
+npm run build
+KUTHURI_DEV_OTP=1 npm start
+```
+
+### 2. Web app (port 5173)
 
 ```bash
 cd apps/web
-npm install
+npm ci
 npm run dev
 ```
 
-- Dev server on **http://localhost:5173**, proxies `/api` to the Rust API on `:8080`.
+- Open **http://localhost:5173**. The dev proxy targets the API on `:8080` by default.
+- For deployed web/native clients, set `PUBLIC_API_URL` to the API origin without `/api/v1`; the web client appends that prefix. `API_URL` is an optional server-only SSR override.
 
 ### Demo accounts
 
-The API seeds these users on first run (when the users table is empty):
-
 | Phone | Name | Role |
-|-------|------|------|
+| --- | --- | --- |
 | +8801700000001 | Arif Rahman | customer |
 | +8801700000002 | Sharmin Akter | homeowner |
 | +8801700000003 | Kuthuri Admin | admin |
 | +8801700000004 | Tanvir Hasan | homeowner |
 
-Sign in with any of these phone numbers. With `KUTHURI_DEV_OTP=1`, the OTP code is returned in the API response. If the API is unreachable, the web app falls back to demo mode with the fixed OTP code **123456**.
+With `KUTHURI_DEV_OTP=1`, the API returns the OTP code in the response. If the web API is unreachable, the web app can use its bundled demo mode; native clients should treat that as a development fallback, not persistence.
 
-## Tests & checks
+### Optional native scaffolds
 
 ```bash
-# Rust
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
+# GPUI desktop (native system dependencies may be required)
+cargo check --manifest-path apps/desktop-gpui/Cargo.toml
 
-# Web
-cd apps/web
-npm run check    # svelte-check (types)
-npm run build    # production build
+# iOS: open apps/ios in Xcode on macOS; see apps/ios/README.md
+# Android: read apps/android/README.md before choosing a spike or fallback
 ```
 
-## Tauri shell
+## Tests and checks
 
-`apps/shell/` contains a **desktop scaffold** (Windows/Linux/macOS) that wraps the static build of the web app — see [apps/shell/README.md](apps/shell/README.md) for details. **Mobile (Android/iOS) is not yet initialized** — the `cargo tauri android init` / `cargo tauri ios init` steps have not been run and no mobile builds exist.
+```bash
+# TypeScript API
+cd apps/api
+npm run typecheck
+npm test
+npm run build
+
+# Web
+cd ../web
+npm run check
+npm run build
+ADAPTER=static npm run build
+ADAPTER=vercel npm run build
+ADAPTER=cloudflare npm run build
+```
+
+The GPUI check is standalone and non-blocking in CI while native dependencies and GPUI's pre-1.0 API are unstable. Record its actual result; do not assume a successful check from the scaffold alone.
 
 ## API endpoint summary
 
 All endpoints are under `/api/v1` (health is also mounted at `/health`).
 
 | Method | Endpoint | Description |
-|--------|----------|-------------|
+| --- | --- | --- |
 | GET | `/health` | Liveness probe |
 | POST | `/auth/otp/request` | Request an OTP for a phone number |
-| POST | `/auth/otp/verify` | Verify OTP, returns JWT tokens |
-| POST | `/auth/refresh` | Refresh access token |
+| POST | `/auth/otp/verify` | Verify OTP and return JWT tokens |
+| POST | `/auth/refresh` | Rotate refresh/access tokens |
 | GET | `/me` | Current user profile |
-| GET/POST | `/listings` | List all listings / create a listing |
-| GET/PATCH/DELETE | `/listings/{id}` | Read / update / delete a listing |
+| GET/POST | `/listings` | List/search or create a listing |
+| GET/PATCH/DELETE | `/listings/{id}` | Read, update, or delete a listing |
 | GET | `/me/listings` | Current user's listings |
 | GET | `/favorites` | List favorites |
-| POST/DELETE | `/favorites/{id}` | Add / remove a favorite |
-| POST | `/listings/{id}/viewings` | Book a viewing |
-| GET | `/viewings` | List viewings |
-| GET/POST | `/conversations` | List / create conversations |
-| GET/POST | `/conversations/{id}/messages` | List / send messages |
+| POST/DELETE | `/favorites/{id}` | Add/remove a favorite |
+| POST | `/listings/{id}/viewings` | Request a viewing |
+| GET | `/viewings` | List customer/owner viewings |
+| GET/POST | `/conversations` | List/create conversations |
+| GET/POST | `/conversations/{id}/messages` | List/send messages |
 | GET | `/admin/stats` | Platform statistics (admin) |
-| GET | `/admin/listings` | All listings for moderation (admin) |
+| GET | `/admin/listings` | Moderation queue (admin) |
 | POST | `/admin/listings/{id}/approve` | Approve a listing (admin) |
 | POST | `/admin/listings/{id}/reject` | Reject a listing (admin) |
 | GET | `/admin/users` | List users (admin) |
 
+Errors use `{ "error": { "code": "...", "message": "..." } }`. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the unchanged cross-platform contract.
+
 ## Design identity
 
-Inspired by Bengali home and craft aesthetics:
+- **Bottle green** `#0E4D3A`
+- **Cream** `#F7F1E5`
+- **Marigold** `#E9A13B`
+- **Terracotta** `#C96F4A`
+- Elevated cards: radius **20px**
+- Font: **Plus Jakarta Sans**
 
-- **Bottle green** `#0E4D3A` — primary brand color
-- **Cream** `#F7F1E5` — canvas/background
-- **Marigold** `#E9A13B` — accent
+Use sentence case and no emoji. Web tokens are in `apps/web/src/app.css`; native token modules mirror these values.
 
-Full token set lives in `apps/web/src/app.css`.
+## Deployment and roadmap
 
-## Roadmap / next steps
+- [Architecture](docs/ARCHITECTURE.md)
+- [Free-tier deployment guide](docs/DEPLOY.md)
+- [API setup](apps/api/README.md)
+- [GPUI desktop](apps/desktop-gpui/README.md)
+- [Android evaluation](apps/android/README.md)
+- [iOS SwiftUI scaffold](apps/ios/README.md)
 
-- Payments via **SSLCommerz** (bKash/Nagad/card)
-- Push notifications
-- **MapLibre** map-based search
-- App **store builds** (Tauri mobile shells, Play Store / App Store)
-- Broker role
-
-## Documentation
-
-- [Architecture document](docs/ARCHITECTURE.md) — *currently on the PR #1 branch*
-- [Database notes](db/README.md)
-- [Tauri shell README](apps/shell/README.md)
+Next priorities are a real Postgres repository selected by `DATABASE_URL`, native platform spikes, maps, R2 media, push notifications, and app-store packaging. Free-tier quotas and the current non-persistent runtime must be considered before launch.
 
 ## License
 

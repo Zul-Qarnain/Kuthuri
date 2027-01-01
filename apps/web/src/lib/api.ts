@@ -1,6 +1,8 @@
 import { browser } from '$app/environment';
+import { env as publicEnv } from '$env/dynamic/public';
 import { get, writable } from 'svelte/store';
 import { auth } from './auth.svelte';
+import { PLACEHOLDER_IMAGE } from './image';
 import { applyListingFilters, SEED_LISTINGS } from './seed';
 import type {
   AdminStats,
@@ -18,8 +20,30 @@ import type {
   Viewing
 } from './types';
 
-const BASE = '/api/v1';
-const TIMEOUT_MS = 2500;
+// Minimal ambient typing: `process` only exists in the Node server runtime and
+// the guard in apiBase() never evaluates it in the browser.
+declare const process: { env: Record<string, string | undefined> } | undefined;
+
+/**
+ * API base URL including the /api/v1 prefix.
+ * - Browser: PUBLIC_API_URL when set, otherwise the same-origin /api proxy
+ *   (vite dev proxy or a production reverse proxy).
+ * - Server (SSR): PUBLIC_API_URL, then the server-only API_URL, then the local
+ *   dev API at http://127.0.0.1:8080 (server fetch needs an absolute URL).
+ */
+function apiBase(): string {
+  const explicit = publicEnv.PUBLIC_API_URL?.replace(/\/+$/, '');
+  if (browser) {
+    return explicit ? `${explicit}/api/v1` : '/api/v1';
+  }
+  const serverOnly =
+    typeof process !== 'undefined' ? process.env?.API_URL?.replace(/\/+$/, '') : undefined;
+  return `${explicit ?? serverOnly ?? 'http://127.0.0.1:8080'}/api/v1`;
+}
+
+// SSR calls go to the API during server render; allow more time than the
+// browser timeout so a slow API does not silently drop SSR into demo data.
+const TIMEOUT_MS = browser ? 2500 : 10000;
 
 /** True once any call has fallen back to bundled demo data (UI may show a pill). */
 export const demoMode = writable(false);
@@ -48,7 +72,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (auth.accessToken) {
       headers.set('Authorization', `Bearer ${auth.accessToken}`);
     }
-    const res = await fetch(`${BASE}${path}`, { ...init, headers, signal: controller.signal });
+    const res = await fetch(`${apiBase()}${path}`, { ...init, headers, signal: controller.signal });
     const text = await res.text();
     let data: unknown = null;
     if (text) {
@@ -79,7 +103,8 @@ function isUnavailable(err: unknown): boolean {
 }
 
 function markDemo(): void {
-  demoMode.set(true);
+  // Module-level store: only mutate it in the browser so SSR HTML is stable.
+  if (browser) demoMode.set(true);
 }
 
 /* ---------- API boundary normalization ----------
@@ -109,14 +134,92 @@ function normalizePropertyType(value: unknown): PropertyType {
 
 /** Normalize a raw API listing into the UI shape. */
 function normalizeListing(raw: unknown): Listing {
-  const l = raw as Listing;
+  const l = raw as Omit<Listing, 'lat' | 'lng' | 'address' | 'size_sqft'> & {
+    address?: string | null;
+    size_sqft?: number | null;
+    lat?: number | null;
+    lng?: number | null;
+  };
+  const images = Array.isArray(l.images)
+    ? l.images.filter((i): i is string => typeof i === 'string' && i.length > 0)
+    : [];
   return {
     ...l,
     property_type: normalizePropertyType(l.property_type),
     kind: String(l.kind ?? 'rent').toLowerCase() as Listing['kind'],
     status: String(l.status ?? 'published').toLowerCase() as Listing['status'],
-    images: Array.isArray(l.images) ? l.images : [],
-    amenities: Array.isArray(l.amenities) ? l.amenities : []
+    address: typeof l.address === 'string' ? l.address : '',
+    size_sqft: typeof l.size_sqft === 'number' ? l.size_sqft : 0,
+    lat: typeof l.lat === 'number' ? l.lat : null,
+    lng: typeof l.lng === 'number' ? l.lng : null,
+    images: images.length > 0 ? images : [PLACEHOLDER_IMAGE],
+    amenities: Array.isArray(l.amenities)
+      ? l.amenities.filter((a): a is string => typeof a === 'string')
+      : []
+  };
+}
+
+/**
+ * The Rust API wraps non-paginated list endpoints in `{items: [...]}`
+ * (ItemsResponse); tolerate a bare array as well.
+ */
+function unwrapItems(data: unknown): unknown[] {
+  if (Array.isArray(data)) return data;
+  if (data && typeof data === 'object') {
+    const items = (data as { items?: unknown }).items;
+    if (Array.isArray(items)) return items;
+  }
+  return [];
+}
+
+function strOrUndefined(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+/** Map an API ViewingDto/ViewingListItem into the UI Viewing shape. */
+function normalizeViewing(raw: unknown): Viewing {
+  const v = raw as Record<string, unknown>;
+  const statusRaw = String(v.status ?? 'pending').toLowerCase();
+  const status: Viewing['status'] =
+    statusRaw === 'requested'
+      ? 'pending'
+      : statusRaw === 'confirmed' || statusRaw === 'cancelled'
+        ? statusRaw
+        : 'pending';
+  return {
+    id: String(v.id ?? ''),
+    listing_id: String(v.listing_id ?? ''),
+    listing_title: strOrUndefined(v.listing_title),
+    scheduled_at: strOrUndefined(v.preferred_at) ?? strOrUndefined(v.scheduled_at),
+    message: strOrUndefined(v.message),
+    status,
+    created_at: String(v.created_at ?? '')
+  };
+}
+
+/** Map an API ConversationListItem into the UI Conversation shape. */
+function normalizeConversation(raw: unknown): Conversation {
+  const c = raw as Record<string, unknown>;
+  return {
+    id: String(c.id ?? ''),
+    listing_id: String(c.listing_id ?? ''),
+    listing_title: strOrUndefined(c.listing_title),
+    owner_name: strOrUndefined(c.counterpart_name) ?? strOrUndefined(c.owner_name),
+    last_message: strOrUndefined(c.last_message),
+    updated_at:
+      strOrUndefined(c.last_message_at) ?? strOrUndefined(c.updated_at) ?? String(c.created_at ?? '')
+  };
+}
+
+/** Map an API MessageDto into the UI Message shape (sender relative to me). */
+function normalizeMessage(raw: unknown): Message {
+  const m = raw as Record<string, unknown>;
+  return {
+    id: String(m.id ?? ''),
+    conversation_id: String(m.conversation_id ?? ''),
+    body: String(m.body ?? ''),
+    sender: m.sender_id === auth.user?.id ? 'me' : 'owner',
+    created_at: String(m.created_at ?? '')
   };
 }
 
@@ -158,8 +261,7 @@ function findDemoListing(id: string): Listing | undefined {
   return demoListings().find((l) => l.id === id);
 }
 
-const FALLBACK_IMAGE =
-  'https://images.unsplash.com/photo-1522708323590-d8dbf17098e2?auto=format&fit=crop&w=1200&q=80';
+const FALLBACK_IMAGE = PLACEHOLDER_IMAGE;
 
 /* ---------- auth ---------- */
 
@@ -254,34 +356,34 @@ export async function getHealth(): Promise<{ status: string }> {
 /* ---------- listings ---------- */
 
 export async function getListings(filters: ListingFilters = {}): Promise<PaginatedListings> {
-  if (browser) {
-    try {
-      const params = new URLSearchParams();
-      if (filters.kind) params.set('kind', filters.kind);
-      if (filters.area) params.set('area', filters.area);
-      if (filters.q) params.set('q', filters.q);
-      if (filters.min_price != null) params.set('min_price', String(filters.min_price));
-      if (filters.max_price != null) params.set('max_price', String(filters.max_price));
-      if (filters.beds != null) params.set('beds', String(filters.beds));
-      if (filters.property_type)
-        params.set('property_type', filters.property_type.toLowerCase());
-      if (filters.page != null) params.set('page', String(filters.page));
-      const qs = params.toString();
-      const data = await request<unknown>(`/listings${qs ? `?${qs}` : ''}`);
-      // Tolerate both a bare array and {items, total}
-      if (Array.isArray(data)) {
-        const items = data.map(normalizeListing);
-        return { items, total: items.length };
-      }
-      const paged = data as { items?: unknown; total?: unknown };
-      const items = Array.isArray(paged.items) ? paged.items.map(normalizeListing) : [];
-      return {
-        items,
-        total: typeof paged.total === 'number' ? paged.total : items.length
-      };
-    } catch (err) {
-      if (!isUnavailable(err)) throw err;
+  // Runs on the server during SSR too: apiBase() resolves to an absolute URL
+  // there, so real API listings render in the initial HTML.
+  try {
+    const params = new URLSearchParams();
+    if (filters.kind) params.set('kind', filters.kind);
+    if (filters.area) params.set('area', filters.area);
+    if (filters.q) params.set('q', filters.q);
+    if (filters.min_price != null) params.set('min_price', String(filters.min_price));
+    if (filters.max_price != null) params.set('max_price', String(filters.max_price));
+    if (filters.beds != null) params.set('beds', String(filters.beds));
+    if (filters.property_type)
+      params.set('property_type', filters.property_type.toLowerCase());
+    if (filters.page != null) params.set('page', String(filters.page));
+    const qs = params.toString();
+    const data = await request<unknown>(`/listings${qs ? `?${qs}` : ''}`);
+    // Tolerate both a bare array and {items, total}
+    if (Array.isArray(data)) {
+      const items = data.map(normalizeListing);
+      return { items, total: items.length };
     }
+    const paged = data as { items?: unknown; total?: unknown };
+    const items = Array.isArray(paged.items) ? paged.items.map(normalizeListing) : [];
+    return {
+      items,
+      total: typeof paged.total === 'number' ? paged.total : items.length
+    };
+  } catch (err) {
+    if (!isUnavailable(err)) throw err;
   }
   markDemo();
   const items = applyListingFilters(demoListings(), filters);
@@ -289,12 +391,10 @@ export async function getListings(filters: ListingFilters = {}): Promise<Paginat
 }
 
 export async function getListing(id: string): Promise<Listing> {
-  if (browser) {
-    try {
-      return normalizeListing(await request<unknown>(`/listings/${id}`));
-    } catch (err) {
-      if (!isUnavailable(err)) throw err;
-    }
+  try {
+    return normalizeListing(await request<unknown>(`/listings/${id}`));
+  } catch (err) {
+    if (!isUnavailable(err)) throw err;
   }
   markDemo();
   const listing = findDemoListing(id);
@@ -346,7 +446,7 @@ export async function getMyListings(): Promise<Listing[]> {
   if (browser) {
     try {
       const data = await request<unknown>('/me/listings');
-      return Array.isArray(data) ? data.map(normalizeListing) : [];
+      return unwrapItems(data).map(normalizeListing);
     } catch (err) {
       if (!isUnavailable(err)) throw err;
     }
@@ -381,8 +481,7 @@ export async function ensureFavoritesLoaded(): Promise<void> {
 export async function getFavorites(): Promise<Listing[]> {
   if (browser) {
     try {
-      const data = await request<unknown>('/favorites');
-      if (!Array.isArray(data)) return [];
+      const data = unwrapItems(await request<unknown>('/favorites'));
       const listings: Listing[] = [];
       for (const item of data) {
         if (item && typeof item === 'object' && 'id' in item) {
@@ -495,7 +594,8 @@ export async function requestViewing(
 export async function getViewings(): Promise<Viewing[]> {
   if (browser) {
     try {
-      return await request<Viewing[]>('/viewings');
+      const data = await request<unknown>('/viewings');
+      return unwrapItems(data).map(normalizeViewing);
     } catch (err) {
       if (!isUnavailable(err)) throw err;
     }
@@ -513,7 +613,8 @@ export async function getViewings(): Promise<Viewing[]> {
 export async function getConversations(): Promise<Conversation[]> {
   if (browser) {
     try {
-      return await request<Conversation[]>('/conversations');
+      const data = await request<unknown>('/conversations');
+      return unwrapItems(data).map(normalizeConversation);
     } catch (err) {
       if (!isUnavailable(err)) throw err;
     }
@@ -561,7 +662,8 @@ export async function startConversation(
 export async function getMessages(conversationId: string): Promise<Message[]> {
   if (browser) {
     try {
-      return await request<Message[]>(`/conversations/${conversationId}/messages`);
+      const data = await request<unknown>(`/conversations/${conversationId}/messages`);
+      return unwrapItems(data).map(normalizeMessage);
     } catch (err) {
       if (!isUnavailable(err)) throw err;
     }
@@ -616,7 +718,17 @@ function demoAppendMessage(conversationId: string, body: string): Message {
 export async function getAdminStats(): Promise<AdminStats> {
   if (browser) {
     try {
-      return await request<AdminStats>('/admin/stats');
+      const raw = await request<Record<string, unknown>>('/admin/stats');
+      // The API returns listings_total/listings_pending/listings_published;
+      // accept the UI names as well so both shapes work.
+      const num = (v: unknown): number =>
+        typeof v === 'number' && Number.isFinite(v) ? v : 0;
+      return {
+        total_listings: num(raw.listings_total ?? raw.total_listings),
+        pending: num(raw.listings_pending ?? raw.pending),
+        published: num(raw.listings_published ?? raw.published),
+        users: num(raw.users)
+      };
     } catch (err) {
       if (!isUnavailable(err)) throw err;
     }
@@ -638,7 +750,7 @@ export async function getAdminListings(status?: string): Promise<Listing[]> {
     try {
       const qs = status ? `?status=${encodeURIComponent(status)}` : '';
       const data = await request<unknown>(`/admin/listings${qs}`);
-      return Array.isArray(data) ? data.map(normalizeListing) : [];
+      return unwrapItems(data).map(normalizeListing);
     } catch (err) {
       if (!isUnavailable(err)) throw err;
     }
@@ -678,7 +790,9 @@ export function rejectListing(id: string): Promise<Listing> {
 export async function getAdminUsers(): Promise<User[]> {
   if (browser) {
     try {
-      return await request<User[]>('/admin/users');
+      const data = await request<unknown>('/admin/users');
+      // UserDto matches the UI User shape ({id, phone, name, roles, verified}).
+      return unwrapItems(data) as User[];
     } catch (err) {
       if (!isUnavailable(err)) throw err;
     }

@@ -2,6 +2,7 @@
   import { getConversations, getMyListings, getViewings } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
   import { formatDateTime, formatPrice } from '$lib/format';
+  import { imgFallback } from '$lib/image';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
   import StatCard from '$lib/components/StatCard.svelte';
@@ -146,7 +147,7 @@
               {#each myListings as listing (listing.id)}
                 <a href="/listings/{listing.id}" class="card listing-row">
                   <span class="listing-thumb">
-                    <img src={listing.images[0]} alt={listing.title} loading="lazy" />
+                    <img src={listing.images[0]} alt={listing.title} loading="lazy" {@attach imgFallback} />
                   </span>
                   <span class="listing-main">
                     <span class="listing-title-row">

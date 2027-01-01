@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import Icon from '$lib/components/Icon.svelte';
   import ListingCard from '$lib/components/ListingCard.svelte';
+  import { imgFallback } from '$lib/image';
   import { AREAS, type ListingKind } from '$lib/types';
   import type { PageProps } from './$types';
 
@@ -122,6 +123,8 @@
           <img
             src="https://images.unsplash.com/photo-1522708323590-d8dbf17098e2?auto=format&fit=crop&w=1200&q=80"
             alt="A warm, sunlit Dhaka apartment living room with plants, teak furniture and a woven rug"
+            loading="eager"
+            {@attach imgFallback}
           />
         </div>
         <div class="trust-pill">

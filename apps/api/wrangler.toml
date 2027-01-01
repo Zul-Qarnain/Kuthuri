@@ -1,0 +1,17 @@
+# Cloudflare Workers deployment for the Kuthuri API.
+# Deploy: npx wrangler deploy   (from apps/api)
+# Preview: npx wrangler dev
+#
+# Secrets (never commit): set with `npx wrangler secret put KUTHURI_JWT_SECRET`.
+# Non-secret config goes in [vars] below or the Cloudflare dashboard.
+name = "kuthuri-api"
+main = "src/worker.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Example (development only — do NOT enable dev OTP in production):
+# KUTHURI_DEV_OTP = "1"
+# Comma-separated extra CORS origins, e.g. your Vercel web app domain:
+# KUTHURI_CORS_ORIGINS = "https://kuthuri-web.vercel.app"
+# DATABASE_URL is intentionally NOT set here; the dev store is in-memory.
+# For Postgres (Neon/Supabase) wire the Drizzle schema in src/db/ (see README).

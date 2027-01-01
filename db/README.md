@@ -1,37 +1,22 @@
 # Database schemas
 
-Kuthuri MVP ships two schema variants for the same logical model:
+The TypeScript API currently uses the seeded `InMemoryStore` for zero-setup local development and tests. The database files below are provisioning/reference material, not an automatically selected runtime repository.
 
-| Path | Engine | Used by |
+| Path | Engine | Current status |
 | --- | --- | --- |
-| `migrations/0001_init.sql` | SQLite | Local development and tests (embedded via `include_str!` and applied idempotently at startup) |
-| `postgres/0001_init.sql` | PostgreSQL + PostGIS | Production path only (see `docker-compose.yml`; not executed by the Rust backend here) |
+| `apps/api/src/db/schema.ts` | PostgreSQL via Drizzle | Typechecked schema for a future Postgres `Store` repository |
+| `apps/api/src/db/migrations/0001_init.sql` | PostgreSQL | Migration for Neon/Supabase; apply with `npm run db:push` from `apps/api` |
+| `db/migrations/0001_init.sql` | SQLite | Legacy schema reference; not executed by the TypeScript dev server |
+| `db/postgres/0001_init.sql` | PostgreSQL + PostGIS | Legacy schema; not used by the current Drizzle schema or Compose file |
 
-## SQLite (dev)
+## Current Postgres schema
 
-- Timestamps are RFC3339 UTC strings (`2025-01-01T10:00:00Z`), which compare
-  lexicographically, so expiry checks can be done as string comparisons.
-- `listings.lat` / `listings.lng` are plain `REAL` columns. Geo search
-  (haversine) is computed in application code in `crates/api`.
-- `amenities_json` / `images_json` are JSON arrays stored as text.
-- `verified` is an integer boolean (`0`/`1`).
-- Foreign keys are enabled per-connection (`PRAGMA foreign_keys = ON`) and all
-  child tables use `ON DELETE CASCADE`, so hard-deleting a listing removes its
-  favorites, viewings, conversations and messages.
+The Drizzle schema uses text IDs and RFC3339 timestamp strings to preserve the API wire format, JSONB `amenities_json` / `images_json` columns, and `BIGINT` for `price_bdt`. Geo coordinates remain `lat` / `lng`; radius search is computed in application code, so PostGIS is not required.
 
-## PostgreSQL + PostGIS (production)
+`DATABASE_URL` is read by `apps/api/drizzle.config.ts`. Setting it provisions the Postgres schema but does **not** currently switch `createStore()` away from the in-memory repository. A persistent repository can implement the existing `Store` interface without changing the HTTP contract.
 
-- Native types: `uuid`, `timestamptz`, `boolean`, `jsonb`, `bigint`.
-- `listings.location geography(Point, 4326)` replaces `lat`/`lng`, with a GiST
-  index for radius searches:
-  - SQLite dev: `haversine_km(lat1, lng1, lat2, lng2) <= radius_km` in app code.
-  - Postgres: `ST_DWithin(location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radius_m)`.
-  - Reading coordinates back: `ST_Y(location::geometry)` (lat), `ST_X(location::geometry)` (lng).
-- `area` gets a `gin_trgm_ops` index so the case-insensitive `ILIKE '%area%'`
-  search used in dev maps to a trigram index in production.
-- `amenities` / `images` are `jsonb` columns instead of text.
-- Enum-like columns (`kind`, `property_type`, `status`, `role`) carry
-  `CHECK` constraints matching the Rust enums in `crates/core`.
+## Cloudflare D1
 
-When migrating a deployment from SQLite to Postgres, rewrite queries along
-these lines; the HTTP API contract stays identical.
+D1 is SQLite-based and cannot use the Postgres Drizzle schema directly. For a D1-backed deployment, add a D1 repository and a SQLite-flavored migration; `db/migrations/0001_init.sql` is a reference for the legacy logical model. The current Worker uses the in-memory store.
+
+`docker-compose.yml` provides an optional plain-Postgres container that mounts the current Drizzle migration for schema provisioning. Docker is not needed for the zero-setup development loop.

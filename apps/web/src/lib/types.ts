@@ -23,8 +23,9 @@ export interface Listing {
   description: string;
   amenities: string[];
   images: string[];
-  lat: number;
-  lng: number;
+  /** Nullable: the API returns null when coordinates were not provided. */
+  lat: number | null;
+  lng: number | null;
   status: ListingStatus;
   owner: Owner;
   created_at: string;

@@ -9,6 +9,7 @@
   } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
   import { formatPrice, initials } from '$lib/format';
+  import { imgFallback } from '$lib/image';
   import Icon from '$lib/components/Icon.svelte';
   import ListingCard from '$lib/components/ListingCard.svelte';
   import type { PageProps } from './$types';
@@ -104,7 +105,7 @@
       <!-- Gallery -->
       <section class="gallery" aria-label="Property photos">
         <div class="main-photo">
-          <img src={mainImage} alt={listing.title} />
+          <img src={mainImage} alt={listing.title} loading="eager" {@attach imgFallback} />
           <span class="photo-count">{listing.images.length} photos</span>
         </div>
         {#if listing.images.length > 1}
@@ -116,7 +117,7 @@
                 aria-label="View photo {i + 1}"
                 onclick={() => (selectedImage = image)}
               >
-                <img src={image} alt="" />
+                <img src={image} alt="" {@attach imgFallback} />
               </button>
             {/each}
           </div>

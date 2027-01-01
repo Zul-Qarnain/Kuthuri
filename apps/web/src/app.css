@@ -77,6 +77,11 @@ a {
 img {
   display: block;
   max-width: 100%;
+  /* Never render alt text visually (broken images stay clean); it remains
+     available to screen readers. Remote images fall back to /placeholder.svg
+     via the imgFallback action. */
+  color: transparent;
+  font-size: 0;
 }
 
 button {

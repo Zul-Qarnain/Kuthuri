@@ -8,6 +8,7 @@
   } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
   import { formatPrice } from '$lib/format';
+  import { imgFallback } from '$lib/image';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
   import StatCard from '$lib/components/StatCard.svelte';
@@ -164,7 +165,7 @@
               {#each queue as listing (listing.id)}
                 <article class="card queue-row">
                   <span class="queue-thumb">
-                    <img src={listing.images[0]} alt={listing.title} loading="lazy" />
+                    <img src={listing.images[0]} alt={listing.title} loading="lazy" {@attach imgFallback} />
                   </span>
                   <div class="queue-main">
                     <a href="/listings/{listing.id}" class="queue-title">{listing.title}</a>

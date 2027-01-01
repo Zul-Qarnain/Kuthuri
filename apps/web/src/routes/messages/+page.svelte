@@ -131,7 +131,10 @@
           <div class="pane-center"><span class="spinner"></span></div>
         {:else if conversations.length === 0}
           <div class="pane-center pane-empty">
-            <p class="muted">No conversations yet.</p>
+            <span class="thread-placeholder-icon"><Icon name="chat" size={28} /></span>
+            <p class="muted">
+              No conversations yet.<br />Message an owner from any listing to start chatting.
+            </p>
             <a href="/search" class="btn btn-primary btn-sm">Browse homes</a>
           </div>
         {:else}

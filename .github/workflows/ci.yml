@@ -7,21 +7,26 @@ on:
     branches: [main, 'feat/**']
 
 jobs:
-  rust:
-    name: Rust (fmt, clippy, test)
+  api:
+    name: TypeScript API (typecheck, test, build)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
 
   web:
-    name: Web (check, build, static build)
+    name: Web (check and adapter builds)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -36,30 +41,33 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
-      - name: Static (SPA) build for Tauri shell
+      - name: Static SPA build
         run: npm run build
         env:
           ADAPTER: static
+      - name: Vercel adapter build
+        run: npm run build
+        env:
+          ADAPTER: vercel
+      - name: Cloudflare adapter build
+        run: npm run build
+        env:
+          ADAPTER: cloudflare
 
-  tauri-desktop:
-    name: Tauri shell (cargo check) — ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    # Desktop shell scaffold only; do not let it block the rest of CI.
+  gpui-desktop:
+    name: GPUI desktop (cargo check) — non-blocking
+    runs-on: ubuntu-latest
+    # GPUI is pre-1.0 and native dependencies vary by runner image.
     continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
-        working-directory: apps/shell/src-tauri
+        working-directory: apps/desktop-gpui
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Install webkit2gtk deps (Linux)
-        if: runner.os == 'Linux'
+      - name: Install GPUI Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y build-essential pkg-config libfontconfig-dev libfreetype6-dev libwayland-dev libx11-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1 libvulkan-dev
       - run: cargo check

@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+    branches: [main, 'feat/**']
+
+jobs:
+  api:
+    name: TypeScript API (typecheck, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  web:
+    name: Web (check and adapter builds)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - name: Static SPA build
+        run: npm run build
+        env:
+          ADAPTER: static
+      - name: Vercel adapter build
+        run: npm run build
+        env:
+          ADAPTER: vercel
+      - name: Cloudflare adapter build
+        run: npm run build
+        env:
+          ADAPTER: cloudflare
+
+  gpui-desktop:
+    name: GPUI desktop (cargo check) — non-blocking
+    runs-on: ubuntu-latest
+    # GPUI is pre-1.0 and native dependencies vary by runner image.
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: apps/desktop-gpui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install GPUI Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libfontconfig-dev libfreetype6-dev libwayland-dev libx11-dev libxkbcommon-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1 libvulkan-dev
+      - run: cargo check

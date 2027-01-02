@@ -3,7 +3,7 @@
  * POST /auth/otp/request, POST /auth/otp/verify, POST /auth/refresh, GET /me.
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   OTP_MAX_ATTEMPTS,
   OTP_REQUEST_MAX,
@@ -26,7 +26,65 @@ import {
   type Role
 } from '../domain.js';
 import { ApiError } from '../errors.js';
+import type { Config } from '../config.js';
 import type { UserRecord } from '../store.js';
+
+const REFRESH_COOKIE_NAME = 'kuthuri_refresh';
+const REFRESH_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
+type AuthContext = Context<{ Variables: AppVariables }>;
+
+function refreshCookieAttributes(c: AuthContext, config: Config): string {
+  const sameSite = config.env.COOKIE_SAMESITE?.toLowerCase() === 'none' ? 'None' : 'Lax';
+  const secure =
+    sameSite === 'None' ||
+    c.req.url.startsWith('https:') ||
+    ['1', 'true'].includes(config.env.COOKIE_SECURE ?? '');
+  return `Path=/api/v1/auth; HttpOnly; SameSite=${sameSite}${secure ? '; Secure' : ''}`;
+}
+
+function setRefreshCookie(c: AuthContext, config: Config, token: string): void {
+  c.header(
+    'Set-Cookie',
+    `${REFRESH_COOKIE_NAME}=${encodeURIComponent(token)}; ${refreshCookieAttributes(c, config)}; Max-Age=${REFRESH_COOKIE_MAX_AGE}`
+  );
+}
+
+function clearRefreshCookie(c: AuthContext, config: Config): void {
+  c.header(
+    'Set-Cookie',
+    `${REFRESH_COOKIE_NAME}=; ${refreshCookieAttributes(c, config)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`
+  );
+}
+
+function cookieRefreshToken(c: AuthContext): string | undefined {
+  const header = c.req.header('Cookie');
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const [name, ...value] = part.trim().split('=');
+    if (name === REFRESH_COOKIE_NAME) {
+      try {
+        return decodeURIComponent(value.join('='));
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+async function readOptionalRefreshBody(c: AuthContext): Promise<{ refresh_token?: unknown }> {
+  const text = await c.req.text();
+  if (!text.trim()) return {};
+  try {
+    const body: unknown = JSON.parse(text);
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      throw new Error('not an object');
+    }
+    return body as { refresh_token?: unknown };
+  } catch {
+    throw ApiError.validation('invalid JSON body');
+  }
+}
 
 export function authRoutes(): Hono<{ Variables: AppVariables }> {
   const app = new Hono<{ Variables: AppVariables }>();
@@ -50,14 +108,14 @@ export function authRoutes(): Hono<{ Variables: AppVariables }> {
 
     // Rate limit: max 5 OTP requests per phone per 15 minutes.
     const since = addMinutes(nowRfc3339(), -OTP_REQUEST_WINDOW_MINUTES);
-    if (store.countOtpsSince(phone, since) >= OTP_REQUEST_MAX) {
+    if (await store.countOtpsSince(phone, since) >= OTP_REQUEST_MAX) {
       throw ApiError.rateLimited('too many OTP requests for this phone; try again later');
     }
 
     const code = randomOtpCode();
     const salt = randomHex(16);
     const now = nowRfc3339();
-    store.createOtp({
+    await store.createOtp({
       id: crypto.randomUUID(),
       phone,
       code_hash: await hashOtpCode(salt, code),
@@ -115,7 +173,7 @@ export function authRoutes(): Hono<{ Variables: AppVariables }> {
         throw ApiError.validation(`unknown role: ${body.role}`);
     }
 
-    const otp = store.latestOtp(phone);
+    const otp = await store.latestOtp(phone);
     if (!otp) throw ApiError.invalidOtp('no OTP requested for this phone');
     if (otp.attempts >= OTP_MAX_ATTEMPTS) {
       throw ApiError.rateLimited('too many failed attempts; request a new code');
@@ -125,35 +183,36 @@ export function authRoutes(): Hono<{ Variables: AppVariables }> {
     }
     if ((await hashOtpCode(otp.salt, body.code)) !== otp.code_hash) {
       const newAttempts = otp.attempts + 1;
-      store.setOtpAttempts(otp.id, newAttempts);
+      await store.setOtpAttempts(otp.id, newAttempts);
       if (newAttempts >= OTP_MAX_ATTEMPTS) {
         throw ApiError.rateLimited('too many failed attempts; request a new code');
       }
       throw ApiError.invalidOtp('incorrect OTP code');
     }
-    store.consumeOtp(otp.id, nowRfc3339());
+    await store.consumeOtp(otp.id, nowRfc3339());
 
     // Find or create the user. Phone verification always sets verified=true.
-    let user = store.userByPhone(phone);
+    let user = await store.userByPhone(phone);
     if (user) {
       // Existing users may pick up the homeowner role; admin is never
       // grantable through this flow.
       if (role === 'homeowner' && !user.roles.includes('homeowner')) {
-        store.addRole(user.id, 'homeowner');
+        await store.addRole(user.id, 'homeowner');
         user.roles.push('homeowner');
       }
-      store.markVerified(user.id);
+      await store.markVerified(user.id);
       user.verified = true;
     } else {
       const name =
         typeof body.name === 'string' && body.name.trim().length > 0
           ? body.name
           : 'Kuthuri user';
-      user = store.createUser({ phone, name, role });
+      user = await store.createUser({ phone, name, role });
     }
 
     const access_token = await issueAccessToken(user, config.jwtSecret);
     const refresh_token = await issueRefreshToken(store, user.id);
+    setRefreshCookie(c, config, refresh_token);
     return c.json({ access_token, refresh_token, user: userDto(user) });
   });
 
@@ -163,11 +222,14 @@ export function authRoutes(): Hono<{ Variables: AppVariables }> {
   app.post('/auth/refresh', async (c) => {
     const store = c.get('store');
     const config = c.get('config');
-    const body = (await readJson(c)) as { refresh_token?: string };
-    if (typeof body.refresh_token !== 'string') {
-      throw ApiError.validation('refresh_token is required');
+    const body = await readOptionalRefreshBody(c);
+    if (body.refresh_token !== undefined && typeof body.refresh_token !== 'string') {
+      throw ApiError.validation('refresh_token must be a string');
     }
-    const token = store.refreshTokenByHash(await sha256Hex(body.refresh_token));
+    const rawToken =
+      typeof body.refresh_token === 'string' ? body.refresh_token : cookieRefreshToken(c);
+    if (!rawToken) throw ApiError.validation('refresh_token is required');
+    const token = await store.refreshTokenByHash(await sha256Hex(rawToken));
     if (!token) throw ApiError.unauthorized('invalid refresh token');
     if (token.revoked_at !== null) {
       // Reuse of a rotated token: reject.
@@ -177,12 +239,30 @@ export function authRoutes(): Hono<{ Variables: AppVariables }> {
       throw ApiError.unauthorized('refresh token expired');
     }
     // Rotate: revoke the old token, issue a new pair.
-    store.revokeRefreshToken(token.id, nowRfc3339());
-    const user = store.userById(token.user_id);
+    await store.revokeRefreshToken(token.id, nowRfc3339());
+    const user = await store.userById(token.user_id);
     if (!user) throw ApiError.unauthorized('user not found');
     const access_token = await issueAccessToken(user, config.jwtSecret);
     const refresh_token = await issueRefreshToken(store, user.id);
+    setRefreshCookie(c, config, refresh_token);
     return c.json({ access_token, refresh_token });
+  });
+
+  // -------------------------------------------------------------------------
+  // POST /auth/logout (revoke bearer/cookie refresh and clear the web cookie)
+  // -------------------------------------------------------------------------
+  app.post('/auth/logout', async (c) => {
+    const store = c.get('store');
+    const config = c.get('config');
+    const body = await readOptionalRefreshBody(c);
+    const rawToken =
+      typeof body.refresh_token === 'string' ? body.refresh_token : cookieRefreshToken(c);
+    if (rawToken) {
+      const token = await store.refreshTokenByHash(await sha256Hex(rawToken));
+      if (token) await store.revokeRefreshToken(token.id, nowRfc3339());
+    }
+    clearRefreshCookie(c, config);
+    return c.json({ logged_out: true });
   });
 
   // -------------------------------------------------------------------------

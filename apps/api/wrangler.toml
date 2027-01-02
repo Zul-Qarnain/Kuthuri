@@ -13,5 +13,5 @@ compatibility_date = "2025-01-01"
 # KUTHURI_DEV_OTP = "1"
 # Comma-separated extra CORS origins, e.g. your Vercel web app domain:
 # KUTHURI_CORS_ORIGINS = "https://kuthuri-web.vercel.app"
-# DATABASE_URL is intentionally NOT set here; the dev store is in-memory.
-# For Postgres (Neon/Supabase) wire the Drizzle schema in src/db/ (see README).
+# DATABASE_URL is intentionally NOT set here; the current Worker store is in-memory.
+# Node/Vercel can use the Drizzle Postgres repository in src/db/ (see README).

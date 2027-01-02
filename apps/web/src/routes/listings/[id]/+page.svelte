@@ -12,6 +12,7 @@
   import { imgFallback } from '$lib/image';
   import Icon from '$lib/components/Icon.svelte';
   import ListingCard from '$lib/components/ListingCard.svelte';
+  import MapView from '$lib/components/MapView.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -200,6 +201,21 @@
         <span class="arch-deco about-deco"></span>
         <h2>About this home</h2>
         <p>{listing.description}</p>
+      </section>
+
+      <!-- Approximate location -->
+      <section class="card panel location-panel">
+        <div class="location-head">
+          <h2>Location</h2>
+          <span class="chip">Approximate</span>
+        </div>
+        <div class="listing-map">
+          <MapView listings={[listing]} selectedId={listing.id} compact />
+        </div>
+        <p class="location-note">
+          The pin is offset by a few hundred metres for homeowner privacy. The exact address is
+          shared when you contact the owner.
+        </p>
       </section>
     </div>
 
@@ -599,6 +615,32 @@
     color: var(--secondary);
     font-size: 15px;
     line-height: 1.75;
+  }
+
+  .location-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .location-head h2 {
+    margin-bottom: 0;
+  }
+
+  .listing-map {
+    height: 340px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+  }
+
+  .location-note {
+    margin-top: 12px;
+    color: var(--secondary);
+    font-size: 12px;
+    line-height: 1.6;
   }
 
   /* owner card */

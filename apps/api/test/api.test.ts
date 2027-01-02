@@ -47,12 +47,12 @@ const VALID_NEW_LISTING = {
 
 // --- Helpers -----------------------------------------------------------------
 
-type TestApp = ReturnType<typeof buildApp>;
+type TestApp = Awaited<ReturnType<typeof buildApp>>;
 
-function makeApp(): TestApp {
+async function makeApp(): Promise<TestApp> {
   return buildApp({
     env: { KUTHURI_DEV_OTP: '1', KUTHURI_JWT_SECRET: 'test-secret' },
-    store: createStore()
+    store: await createStore()
   });
 }
 
@@ -122,7 +122,7 @@ async function expectApiError(
 
 describe('auth: OTP request/verify and /me', () => {
   it('requests an OTP and returns dev_code when dev OTP is enabled', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     // National format is normalized to +8801...
     const res = await req(app, 'POST', '/auth/otp/request', { body: { phone: '01712345678' } });
     expect(res.status).toBe(200);
@@ -132,7 +132,7 @@ describe('auth: OTP request/verify and /me', () => {
   });
 
   it('rejects a missing or invalid phone with validation_error', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     await expectApiError(
       await req(app, 'POST', '/auth/otp/request', { body: {} }),
       400,
@@ -148,7 +148,7 @@ describe('auth: OTP request/verify and /me', () => {
   });
 
   it('rate limits after 5 OTP requests per phone', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     for (let i = 0; i < 5; i++) {
       const res = await req(app, 'POST', '/auth/otp/request', {
         body: { phone: CUSTOMER_PHONE }
@@ -164,7 +164,7 @@ describe('auth: OTP request/verify and /me', () => {
   });
 
   it('verifies an OTP, creates a user and returns tokens', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const requestRes = await req(app, 'POST', '/auth/otp/request', {
       body: { phone: '01812345678' }
     });
@@ -184,7 +184,7 @@ describe('auth: OTP request/verify and /me', () => {
   });
 
   it('logs in a seeded user via OTP and /me returns the user DTO', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const { access_token, user } = await login(app, CUSTOMER_PHONE);
     expect(user.id).toBe(CUSTOMER_ID);
     expect(user.roles).toEqual(['customer']);
@@ -202,7 +202,7 @@ describe('auth: OTP request/verify and /me', () => {
   });
 
   it('rejects /me without a token or with a bad token', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     await expectApiError(await req(app, 'GET', '/me'), 401, 'unauthorized', 'missing bearer token');
     await expectApiError(
       await req(app, 'GET', '/me', { token: 'garbage.token.value' }),
@@ -213,7 +213,7 @@ describe('auth: OTP request/verify and /me', () => {
   });
 
   it('rejects verify with no requested OTP, a wrong code, or a consumed code', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     // No OTP requested for this phone.
     await expectApiError(
       await req(app, 'POST', '/auth/otp/verify', { body: { phone: '+8801799999999', code: '123456' } }),
@@ -255,7 +255,7 @@ describe('auth: OTP request/verify and /me', () => {
   });
 
   it('validates name for existing users without consuming the OTP', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const requestRes = await req(app, 'POST', '/auth/otp/request', {
       body: { phone: CUSTOMER_PHONE }
     });
@@ -275,7 +275,7 @@ describe('auth: OTP request/verify and /me', () => {
   });
 
   it('refuses to grant the admin role via OTP', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const requestRes = await req(app, 'POST', '/auth/otp/request', {
       body: { phone: '+8801799999999' }
     });
@@ -303,7 +303,7 @@ describe('auth: OTP request/verify and /me', () => {
 
 describe('auth: refresh token rotation and reuse rejection', () => {
   it('rotates the refresh token and rejects reuse of the old one', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const { refresh_token: first } = await login(app, CUSTOMER_PHONE);
 
     const rotateRes = await req(app, 'POST', '/auth/refresh', {
@@ -331,7 +331,7 @@ describe('auth: refresh token rotation and reuse rejection', () => {
   });
 
   it('rejects invalid or missing refresh tokens', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     await expectApiError(
       await req(app, 'POST', '/auth/refresh', { body: { refresh_token: 'nope' } }),
       401,
@@ -351,7 +351,7 @@ describe('auth: refresh token rotation and reuse rejection', () => {
 
 describe('listings: creation permissions', () => {
   it('returns 403 when a customer tries to create a listing', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const { access_token } = await login(app, CUSTOMER_PHONE);
     await expectApiError(
       await req(app, 'POST', '/listings', { body: VALID_NEW_LISTING, token: access_token }),
@@ -368,7 +368,7 @@ describe('listings: creation permissions', () => {
   });
 
   it('rejects unauthenticated listing creation', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     await expectApiError(
       await req(app, 'POST', '/listings', { body: VALID_NEW_LISTING }),
       401,
@@ -377,7 +377,7 @@ describe('listings: creation permissions', () => {
   });
 
   it('validates the create-listing payload', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const { access_token } = await login(app, HOMEOWNER_PHONE);
     const res = await req(app, 'POST', '/listings', {
       body: { ...VALID_NEW_LISTING, title: 'abc', kind: 'bogus', price_bdt: 0 },
@@ -390,11 +390,25 @@ describe('listings: creation permissions', () => {
     expect(body.error.message).toContain('kind: unknown listing kind: bogus');
     expect(body.error.message).toContain('price_bdt: must be greater than 0');
   });
+
+  it('rejects a zero price when patching a listing', async () => {
+    const app = await makeApp();
+    const { access_token } = await login(app, HOMEOWNER_PHONE);
+    await expectApiError(
+      await req(app, 'PATCH', `/listings/${LISTING_1}`, {
+        body: { price_bdt: 0 },
+        token: access_token
+      }),
+      400,
+      'validation_error',
+      'price_bdt: must be greater than 0'
+    );
+  });
 });
 
 describe('listings: homeowner creates pending, admin approves, public search finds it', () => {
   it('runs the full pending -> published -> searchable flow', async () => {
-    const app = makeApp();
+    const app = await makeApp();
 
     // Homeowner creates a listing; it starts as pending.
     const homeowner = await login(app, HOMEOWNER_PHONE);
@@ -455,7 +469,7 @@ describe('listings: homeowner creates pending, admin approves, public search fin
 
 describe('search: filters and validation', () => {
   it('lists published listings with default pagination', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const res = await req(app, 'GET', '/listings');
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -471,7 +485,7 @@ describe('search: filters and validation', () => {
   });
 
   it('filters by kind, area, text, price, beds and property type', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const total = async (query: string): Promise<number> => {
       const res = await req(app, 'GET', `/listings?${query}`);
       expect(res.status).toBe(200);
@@ -487,7 +501,7 @@ describe('search: filters and validation', () => {
   });
 
   it('paginates and clamps per_page to 50', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const page2 = (await (
       await req(app, 'GET', '/listings?page=2&per_page=5')
     ).json()) as { items: unknown[]; total: number; page: number; per_page: number };
@@ -503,7 +517,7 @@ describe('search: filters and validation', () => {
   });
 
   it('filters geo within a radius', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     // Listing 001 sits exactly at these coordinates; everything else is > 0.1 km away.
     const res = await req(app, 'GET', '/listings?lat=23.7471&lng=90.3752&radius_km=0.1');
     expect(res.status).toBe(200);
@@ -513,7 +527,7 @@ describe('search: filters and validation', () => {
   });
 
   it('rejects invalid search filters with validation_error', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const cases: Array<[string, string]> = [
       [
         'kind=bogus',
@@ -549,7 +563,7 @@ describe('search: filters and validation', () => {
 
 describe('favorites: add, list, remove', () => {
   it('adds, lists and removes a favorite', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const { access_token } = await login(app, CUSTOMER_PHONE);
 
     const addRes = await req(app, 'POST', `/favorites/${LISTING_1}`, { token: access_token });
@@ -575,7 +589,7 @@ describe('favorites: add, list, remove', () => {
   });
 
   it('rejects favoriting a nonexistent listing and requires auth', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const { access_token } = await login(app, CUSTOMER_PHONE);
     await expectApiError(
       await req(app, 'POST', '/favorites/99999999-0000-4000-8000-000000000099', {
@@ -593,7 +607,7 @@ describe('favorites: add, list, remove', () => {
 
 describe('viewings: create and list', () => {
   it('creates a viewing and lists it for customer and owner', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const customer = await login(app, CUSTOMER_PHONE);
 
     const createRes = await req(app, 'POST', `/listings/${LISTING_1}/viewings`, {
@@ -642,7 +656,7 @@ describe('viewings: create and list', () => {
   });
 
   it('validates preferred_at and hides non-published listings', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const customer = await login(app, CUSTOMER_PHONE);
 
     await expectApiError(
@@ -674,7 +688,7 @@ describe('viewings: create and list', () => {
 
 describe('conversations: create/reuse, messages, participants', () => {
   it('creates or reuses a conversation and exchanges messages', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const customer = await login(app, CUSTOMER_PHONE);
     const homeowner = await login(app, HOMEOWNER_PHONE);
 
@@ -747,7 +761,7 @@ describe('conversations: create/reuse, messages, participants', () => {
   });
 
   it('rejects non-participants with 403', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const customer = await login(app, CUSTOMER_PHONE);
     const outsider = await login(app, HOMEOWNER2_PHONE);
 
@@ -777,7 +791,7 @@ describe('conversations: create/reuse, messages, participants', () => {
   });
 
   it('validates conversation creation and message input', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const customer = await login(app, CUSTOMER_PHONE);
     const homeowner = await login(app, HOMEOWNER_PHONE);
 
@@ -844,7 +858,7 @@ describe('conversations: create/reuse, messages, participants', () => {
 
 describe('admin: stats and moderation', () => {
   it('returns stats for the seeded store', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const admin = await login(app, ADMIN_PHONE);
     const res = await req(app, 'GET', '/admin/stats', { token: admin.access_token });
     expect(res.status).toBe(200);
@@ -859,7 +873,7 @@ describe('admin: stats and moderation', () => {
   });
 
   it('rejects non-admin and anonymous callers', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const customer = await login(app, CUSTOMER_PHONE);
     await expectApiError(
       await req(app, 'GET', '/admin/stats', { token: customer.access_token }),
@@ -871,7 +885,7 @@ describe('admin: stats and moderation', () => {
   });
 
   it('lists all listings with a status filter and validates it', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const admin = await login(app, ADMIN_PHONE);
 
     const pendingRes = await req(app, 'GET', '/admin/listings?status=pending', {
@@ -902,7 +916,7 @@ describe('admin: stats and moderation', () => {
   });
 
   it('lists users', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const admin = await login(app, ADMIN_PHONE);
     const res = await req(app, 'GET', '/admin/users', { token: admin.access_token });
     expect(res.status).toBe(200);
@@ -912,7 +926,7 @@ describe('admin: stats and moderation', () => {
   });
 
   it('approves and rejects pending listings, rejecting invalid transitions', async () => {
-    const app = makeApp();
+    const app = await makeApp();
     const admin = await login(app, ADMIN_PHONE);
 
     // Approve a pending listing.
@@ -958,5 +972,149 @@ describe('admin: stats and moderation', () => {
       'not_found',
       'listing not found'
     );
+  });
+});
+
+describe('uploads routes', () => {
+  it('uploads a local image and serves it back', async () => {
+    const app = await makeApp();
+    const { access_token } = await login(app, HOMEOWNER_PHONE);
+    const form = new FormData();
+    form.append('files', new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' }));
+    const res = await app.request('/api/v1/uploads/local', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${access_token}` },
+      body: form
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { items: { url: string }[] };
+    expect(body.items).toHaveLength(1);
+    const fileRes = await app.request(new URL(body.items[0]!.url).pathname);
+    expect(fileRes.status).toBe(200);
+    expect(fileRes.headers.get('content-type')).toBe('image/png');
+    expect(fileRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(new Uint8Array(await fileRes.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it('rejects invalid files and customers', async () => {
+    const app = await makeApp();
+    const homeowner = await login(app, HOMEOWNER_PHONE);
+    const form = new FormData();
+    form.append('files', new File(['not an image'], 'notes.txt', { type: 'text/plain' }));
+    const invalid = await app.request('/api/v1/uploads/local', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${homeowner.access_token}` },
+      body: form
+    });
+    await expectApiError(invalid, 400, 'validation_error', 'contentType');
+
+    const customer = await login(app, CUSTOMER_PHONE);
+    const forbidden = await app.request('/api/v1/uploads/local', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${customer.access_token}` },
+      body: new FormData()
+    });
+    await expectApiError(forbidden, 403, 'forbidden', 'only homeowners or admins');
+  });
+
+  it('reports when R2 presigning is not configured', async () => {
+    const app = await makeApp();
+    const { access_token } = await login(app, HOMEOWNER_PHONE);
+    const res = await req(app, 'POST', '/uploads/presign', {
+      token: access_token,
+      body: { files: [{ filename: 'photo.jpg', contentType: 'image/jpeg', size: 100 }] }
+    });
+    await expectApiError(res, 503, 'upload_unavailable', 'R2 upload storage is not configured');
+  });
+});
+
+describe('web refresh cookie', () => {
+  async function verifyForCookie(app: TestApp): Promise<Response> {
+    const requestRes = await req(app, 'POST', '/auth/otp/request', {
+      body: { phone: CUSTOMER_PHONE }
+    });
+    const { dev_code } = (await requestRes.json()) as { dev_code: string };
+    return req(app, 'POST', '/auth/otp/verify', {
+      body: { phone: CUSTOMER_PHONE, code: dev_code }
+    });
+  }
+
+  it('sets an HttpOnly cookie while preserving the bearer JSON response', async () => {
+    const app = await makeApp();
+    const res = await verifyForCookie(app);
+    expect(res.status).toBe(200);
+    const cookie = res.headers.get('set-cookie');
+    expect(cookie).toContain('kuthuri_refresh=');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=Lax');
+    expect(cookie).toContain('Path=/api/v1/auth');
+    const body = (await res.json()) as { refresh_token: string };
+    expect(body.refresh_token).toBeTypeOf('string');
+  });
+
+  it('rotates a refresh token supplied only by the cookie', async () => {
+    const app = await makeApp();
+    const verifyRes = await verifyForCookie(app);
+    const cookie = verifyRes.headers.get('set-cookie')!.split(';', 1)[0]!;
+    const res = await app.request('/api/v1/auth/refresh', {
+      method: 'POST',
+      headers: { Cookie: cookie }
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toContain('kuthuri_refresh=');
+    const body = (await res.json()) as { access_token: string; refresh_token: string };
+    expect(body.access_token).toBeTypeOf('string');
+    expect(body.refresh_token).toBeTypeOf('string');
+  });
+
+  it('supports Secure SameSite=None cookies for split-origin deployments', async () => {
+    const app = await buildApp({
+      env: {
+        KUTHURI_DEV_OTP: '1',
+        KUTHURI_JWT_SECRET: 'test-secret',
+        COOKIE_SAMESITE: 'None'
+      },
+      store: await createStore()
+    });
+    const res = await verifyForCookie(app);
+    const cookie = res.headers.get('set-cookie')!;
+    expect(cookie).toContain('SameSite=None');
+    expect(cookie).toContain('Secure');
+  });
+
+  it('rejects a malformed cookie without leaking a server error', async () => {
+    const app = await makeApp();
+    const res = await app.request('/api/v1/auth/refresh', {
+      method: 'POST',
+      headers: { Cookie: 'kuthuri_refresh=%E0%A4%A' }
+    });
+    await expectApiError(res, 400, 'validation_error', 'refresh_token is required');
+  });
+});
+
+describe('CORS credentials and preflight review', () => {
+  it('allows credentials for configured origins and rejects disallowed preflights', async () => {
+    const app = await buildApp({
+      env: {
+        KUTHURI_JWT_SECRET: 'test-secret',
+        KUTHURI_CORS_ORIGINS: 'https://web.example'
+      },
+      store: await createStore()
+    });
+    const allowed = await app.request('/api/v1/health', {
+      headers: { Origin: 'https://web.example' }
+    });
+    expect(allowed.headers.get('access-control-allow-origin')).toBe('https://web.example');
+    expect(allowed.headers.get('access-control-allow-credentials')).toBe('true');
+
+    const disallowed = await app.request('/api/v1/health', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://evil.example',
+        'Access-Control-Request-Method': 'GET'
+      }
+    });
+    expect(disallowed.status).toBe(403);
+    expect(disallowed.headers.get('access-control-allow-origin')).toBeNull();
   });
 });

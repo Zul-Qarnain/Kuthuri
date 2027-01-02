@@ -61,18 +61,50 @@ export class ApiError extends Error {
 /** The API could not be reached at all (network error, timeout, 5xx, non-JSON). */
 class ApiUnavailable extends Error {}
 
+let refreshPromise: Promise<boolean> | undefined;
+
+function refreshAccessToken(): Promise<boolean> {
+  if (!browser) return Promise.resolve(false);
+  refreshPromise ??= (async () => {
+    try {
+      const res = await fetch(`${apiBase()}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      if (!res.ok) return false;
+      const data = (await res.json()) as { access_token?: unknown };
+      if (typeof data.access_token !== 'string') return false;
+      auth.setAccessToken(data.access_token);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = undefined;
+    }
+  })();
+  return refreshPromise;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const headers = new Headers(init.headers);
-    if (init.body && !headers.has('Content-Type')) {
+    const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
+    if (init.body && !isFormData && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
     if (auth.accessToken) {
       headers.set('Authorization', `Bearer ${auth.accessToken}`);
     }
-    const res = await fetch(`${apiBase()}${path}`, { ...init, headers, signal: controller.signal });
+    const res = await fetch(`${apiBase()}${path}`, {
+      ...init,
+      headers,
+      credentials: 'include',
+      signal: controller.signal
+    });
     const text = await res.text();
     let data: unknown = null;
     if (text) {
@@ -82,9 +114,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         throw new ApiUnavailable(`Non-JSON response from ${path}`);
       }
     }
+    if (res.status === 401 && browser && !path.startsWith('/auth/')) {
+      if (await refreshAccessToken()) return request<T>(path, init);
+    }
     if (!res.ok) {
       if (res.status >= 500) throw new ApiUnavailable(`HTTP ${res.status} from ${path}`);
       const message =
+        (data as { error?: { message?: string }; message?: string } | null)?.error?.message ??
         (data as { message?: string } | null)?.message ??
         `Request failed with HTTP ${res.status}`;
       throw new ApiError(message, res.status);
@@ -339,6 +375,13 @@ export async function getMe(): Promise<User> {
 
 export function logout(): void {
   auth.logout();
+  if (browser) {
+    void fetch(`${apiBase()}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      keepalive: true
+    }).catch(() => undefined);
+  }
 }
 
 export async function getHealth(): Promise<{ status: string }> {
@@ -430,8 +473,9 @@ export async function createListing(data: NewListing): Promise<Listing> {
     description: data.description,
     amenities: data.amenities,
     images: data.images && data.images.length > 0 ? data.images : [FALLBACK_IMAGE],
-    lat: 23.8103,
-    lng: 90.4125,
+    // Demo creation has no verified location, so do not invent an exact pin.
+    lat: null,
+    lng: null,
     status: 'pending',
     owner: auth.user
       ? { id: auth.user.id, name: auth.user.name, verified: auth.user.verified }
@@ -440,6 +484,62 @@ export async function createListing(data: NewListing): Promise<Listing> {
   };
   writeLocal(KEYS.listings, [listing, ...readLocal<Listing[]>(KEYS.listings, [])]);
   return listing;
+}
+
+interface UploadResult {
+  key: string;
+  url: string;
+  uploadUrl?: string;
+  publicUrl?: string;
+  method?: 'PUT';
+  headers?: Record<string, string>;
+}
+
+async function uploadWithPresign(files: File[]): Promise<string[]> {
+  const metadata = files.map((file) => ({
+    filename: file.name,
+    contentType: file.type,
+    size: file.size
+  }));
+  const data = await request<{ items: UploadResult[] }>('/uploads/presign', {
+    method: 'POST',
+    body: JSON.stringify({ files: metadata })
+  });
+  return Promise.all(
+    data.items.map(async (item, index) => {
+      if (!item.uploadUrl || !item.publicUrl || item.method !== 'PUT') {
+        throw new Error('Invalid presigned upload response.');
+      }
+      const res = await fetch(item.uploadUrl, {
+        method: 'PUT',
+        headers: item.headers,
+        body: files[index],
+        credentials: 'omit'
+      });
+      if (!res.ok) throw new Error(`Upload failed with HTTP ${res.status}.`);
+      return item.publicUrl;
+    })
+  );
+}
+
+/** Upload listing photos locally, falling back to R2 presigning when available. */
+export async function uploadListingImages(files: File[]): Promise<string[]> {
+  if (files.length === 0) return [];
+  const form = new FormData();
+  for (const file of files) form.append('files', file);
+  try {
+    const data = await request<{ items: UploadResult[] }>('/uploads/local', {
+      method: 'POST',
+      body: form
+    });
+    return data.items.map((item) => item.url);
+  } catch (localError) {
+    try {
+      return await uploadWithPresign(files);
+    } catch {
+      throw localError;
+    }
+  }
 }
 
 export async function getMyListings(): Promise<Listing[]> {

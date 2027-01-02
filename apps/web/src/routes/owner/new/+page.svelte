@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createListing } from '$lib/api';
+  import { createListing, uploadListingImages } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
   import { formatBdt } from '$lib/format';
   import Icon from '$lib/components/Icon.svelte';
@@ -29,7 +29,15 @@
   let errors = $state<Record<string, string>>({});
   let submitting = $state(false);
   let submitError = $state('');
+  let uploadWarning = $state('');
+  let selectedFiles = $state<File[]>([]);
   let submitted = $state(false);
+
+  function selectFiles(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    selectedFiles = Array.from(input.files ?? []);
+    uploadWarning = '';
+  }
 
   function validate(): boolean {
     const e: Record<string, string> = {};
@@ -48,7 +56,18 @@
     if (!validate()) return;
     submitting = true;
     submitError = '';
+    uploadWarning = '';
     try {
+      let images = form.imageUrl.trim() ? [form.imageUrl.trim()] : undefined;
+      if (selectedFiles.length > 0) {
+        try {
+          const uploaded = await uploadListingImages(selectedFiles);
+          images = [...uploaded, ...(images ?? [])];
+        } catch {
+          uploadWarning =
+            'Photo upload is unavailable. You can still submit with a photo URL or the placeholder.';
+        }
+      }
       await createListing({
         title: form.title.trim(),
         kind: form.kind,
@@ -61,7 +80,7 @@
         size_sqft: form.size_sqft,
         description: form.description.trim(),
         amenities,
-        images: form.imageUrl.trim() ? [form.imageUrl.trim()] : undefined
+        images
       });
       submitted = true;
     } catch (err) {
@@ -288,6 +307,23 @@
                 />
                 <p class="field-hint">No photo? We will use a placeholder until you add one.</p>
               </div>
+
+              <div class="field span-2">
+                <label class="label" for="f-upload">Upload photos (optional)</label>
+                <input
+                  id="f-upload"
+                  class="input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  onchange={selectFiles}
+                />
+                <p class="field-hint">
+                  JPEG, PNG, or WebP; up to 5 files of 5 MiB each. {selectedFiles.length > 0
+                    ? `${selectedFiles.length} file(s) selected.`
+                    : ''}
+                </p>
+              </div>
             </div>
           </section>
 
@@ -303,6 +339,10 @@
               {/each}
             </div>
           </section>
+
+          {#if uploadWarning}
+            <p class="field-hint">{uploadWarning}</p>
+          {/if}
 
           {#if submitError}
             <p class="form-error">{submitError}</p>

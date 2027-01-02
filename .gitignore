@@ -4,6 +4,8 @@
 node_modules/
 .svelte-kit/
 apps/web/build/
+.vercel/
+.wrangler/
 apps/api/dist/
 apps/desktop-gpui/target/
 .DS_Store

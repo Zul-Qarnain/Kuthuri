@@ -50,7 +50,7 @@ export async function issueAccessToken(user: UserRecord, secret: string): Promis
 export async function issueRefreshToken(store: Store, userId: string): Promise<string> {
   const raw = randomHex(32);
   const now = new Date();
-  store.createRefreshToken({
+  await store.createRefreshToken({
     id: crypto.randomUUID(),
     user_id: userId,
     token_hash: await sha256Hex(raw),
@@ -73,7 +73,7 @@ async function authenticate(c: Context<{ Variables: AppVariables }>): Promise<Us
   } catch {
     throw ApiError.unauthorized('invalid or expired access token');
   }
-  const user = store.userById(claims.sub);
+  const user = await store.userById(claims.sub);
   if (!user) throw ApiError.unauthorized('user not found');
   return user;
 }

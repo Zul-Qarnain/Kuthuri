@@ -1,8 +1,7 @@
 import { defineConfig } from 'drizzle-kit';
 
-// Postgres provisioning for Neon/Supabase free tier.
-// The runtime dev store is in-memory (src/store.ts); this config provisions
-// the Postgres schema so it can be wired as the repository backend later.
+// Postgres provisioning for Neon/Supabase free tier. Node/Vercel select
+// PostgresStore when DATABASE_URL is set; otherwise the dev store is in-memory.
 // Cloudflare D1 is SQLite-based: use a SQLite-flavored schema instead of
 // src/db/schema.ts (see README "Storage" section).
 export default defineConfig({

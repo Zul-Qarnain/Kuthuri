@@ -12,6 +12,7 @@ export type ErrorCode =
   | 'rate_limited'
   | 'invalid_otp'
   | 'otp_expired'
+  | 'upload_unavailable'
   | 'internal';
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
@@ -23,6 +24,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   rate_limited: 429,
   invalid_otp: 400,
   otp_expired: 400,
+  upload_unavailable: 503,
   internal: 500
 };
 
@@ -62,6 +64,9 @@ export class ApiError extends Error {
   }
   static otpExpired(message: string): ApiError {
     return new ApiError('otp_expired', message);
+  }
+  static uploadUnavailable(message: string): ApiError {
+    return new ApiError('upload_unavailable', message);
   }
   static internal(message = 'internal server error'): ApiError {
     return new ApiError('internal', message);

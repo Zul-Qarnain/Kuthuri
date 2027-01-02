@@ -1,4 +1,4 @@
-use gpui::{rgb, Rgba};
+use gpui::{Rgba, rgb};
 
 pub const BOTTLE_GREEN: u32 = 0x0E4D3A;
 pub const CREAM: u32 = 0xF7F1E5;

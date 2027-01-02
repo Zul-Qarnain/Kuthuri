@@ -33,7 +33,7 @@ export function viewingRoutes(): Hono<{ Variables: AppVariables }> {
     }
 
     const listingId = c.req.param('id')!;
-    const listing = store.listingById(listingId);
+    const listing = await store.listingById(listingId);
     if (!listing) throw ApiError.notFound('listing not found');
     if (listing.status !== 'published' && listing.owner_id !== user.id) {
       throw ApiError.notFound('listing not found');
@@ -48,14 +48,14 @@ export function viewingRoutes(): Hono<{ Variables: AppVariables }> {
       status: 'requested',
       created_at: rfc3339(new Date())
     };
-    store.createViewing(viewing);
+    await store.createViewing(viewing);
     return c.json(viewing, 201);
   });
 
-  app.get('/viewings', requireAuth, (c) => {
+  app.get('/viewings', requireAuth, async (c) => {
     const store = c.get('store');
     const user = c.get('user')!;
-    return c.json({ items: store.listViewings(user.id) });
+    return c.json({ items: await store.listViewings(user.id) });
   });
 
   return app;

@@ -1,6 +1,6 @@
-# Optional Postgres schema provisioning for the Drizzle repository work.
-# The zero-setup TypeScript development server uses its in-memory store and does
-# not need Docker. See apps/api/README.md and db/README.md.
+# Optional persistent Postgres for the Drizzle repository.
+# The zero-setup TypeScript development server uses its in-memory store unless
+# DATABASE_URL is set. See apps/api/README.md and db/README.md.
 services:
   db:
     image: postgres:16

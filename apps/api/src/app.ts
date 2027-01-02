@@ -12,11 +12,13 @@ import { conversationRoutes } from './routes/conversations.js';
 import { favoriteRoutes } from './routes/favorites.js';
 import { listingRoutes } from './routes/listings.js';
 import { viewingRoutes } from './routes/viewings.js';
+import { uploadRoutes as defaultUploadRoutes } from './routes/uploads.js';
 import { createStore, type Store } from './store.js';
 
 export interface BuildAppOptions {
   env?: Env;
   store?: Store;
+  uploadRoutes?: Hono<{ Variables: AppVariables }>;
 }
 
 function localhostOrigin(origin: string): boolean {
@@ -30,10 +32,12 @@ function localhostOrigin(origin: string): boolean {
   return host === 'localhost' || host === '127.0.0.1';
 }
 
-export function buildApp(options: BuildAppOptions = {}): Hono<{ Variables: AppVariables }> {
+export async function buildApp(
+  options: BuildAppOptions = {}
+): Promise<Hono<{ Variables: AppVariables }>> {
   const env = options.env ?? (typeof process === 'undefined' ? {} : process.env);
   const config = resolveConfig(env);
-  const store = options.store ?? createStore();
+  const store = options.store ?? (await createStore({ databaseUrl: config.databaseUrl }));
   const app = new Hono<{ Variables: AppVariables }>();
 
   app.use('*', async (c, next) => {
@@ -41,12 +45,20 @@ export function buildApp(options: BuildAppOptions = {}): Hono<{ Variables: AppVa
     c.set('config', config);
 
     const origin = c.req.header('Origin');
+    const production = config.env.NODE_ENV === 'production';
+    const configuredOrigin = origin !== undefined && config.corsOrigins.includes(origin);
+    const localOrigin = origin !== undefined && localhostOrigin(origin);
+    // Localhost is a development convenience, never a production origin.
     const allowed =
       origin !== undefined &&
-      (config.corsOrigins.includes(origin) || localhostOrigin(origin));
+      (production ? configuredOrigin && !localOrigin : configuredOrigin || localOrigin);
     c.header('Vary', 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers');
-    if (allowed && origin) c.header('Access-Control-Allow-Origin', origin);
+    if (allowed && origin) {
+      c.header('Access-Control-Allow-Origin', origin);
+      c.header('Access-Control-Allow-Credentials', 'true');
+    }
     if (c.req.method === 'OPTIONS') {
+      if (origin && !allowed) return new Response(null, { status: 403, headers: c.res.headers });
       c.header('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
       c.header('Access-Control-Allow-Headers', 'authorization,content-type');
       return new Response(null, { status: 200, headers: c.res.headers });
@@ -62,13 +74,14 @@ export function buildApp(options: BuildAppOptions = {}): Hono<{ Variables: AppVa
   api.route('/', viewingRoutes());
   api.route('/', conversationRoutes());
   api.route('/', adminRoutes());
+  api.route('/', options.uploadRoutes ?? defaultUploadRoutes());
 
   app.route('/api/v1', api);
   app.get('/health', (c) => c.json({ status: 'ok', version: '0.1.0' }));
 
   app.onError((error, c) => {
     if (error instanceof ApiError) {
-      return c.json(errorBody(error), error.status as 400 | 401 | 403 | 404 | 409 | 429 | 500);
+      return c.json(errorBody(error), error.status as 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503);
     }
     console.error(error);
     const apiError = ApiError.internal();

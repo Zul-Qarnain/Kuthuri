@@ -1,10 +1,10 @@
 /**
  * Drizzle Postgres schema for Neon/Supabase.
  *
- * The zero-setup development repository is InMemoryStore (src/store.ts). This
- * schema and src/db/migrations/0001_init.sql define the Postgres repository
- * contract so a persistent implementation can be added without changing the HTTP
- * contract. Timestamps remain RFC3339 text to preserve the wire format.
+ * PostgresStore (src/db/postgres-store.ts) implements the Store contract with
+ * this schema and src/db/migrations/0001_init.sql. The zero-setup development
+ * fallback remains InMemoryStore (src/store.ts). Timestamps stay RFC3339 text
+ * to preserve the wire format.
  */
 
 import {

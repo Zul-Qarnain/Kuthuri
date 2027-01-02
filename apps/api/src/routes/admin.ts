@@ -9,55 +9,53 @@ import { canTransition, transitionErrorMessage, type ListingStatus } from '../do
 import { ApiError } from '../errors.js';
 import { parseStatusFilter } from '../validation.js';
 import { userDto } from './auth.js';
+import { presentListing } from './listing-presenter.js';
 
 export function adminRoutes(): Hono<{ Variables: AppVariables }> {
   const app = new Hono<{ Variables: AppVariables }>();
   app.use('/admin/*', requireAdmin);
 
-  app.get('/admin/stats', (c) => {
+  app.get('/admin/stats', async (c) => {
     const store = c.get('store');
     return c.json({
-      users: store.countUsers(),
-      listings_total: store.countListings(),
-      listings_pending: store.countListings('pending'),
-      listings_published: store.countListings('published'),
-      viewings: store.countViewings(),
-      conversations: store.countConversations()
+      users: await store.countUsers(),
+      listings_total: await store.countListings(),
+      listings_pending: await store.countListings('pending'),
+      listings_published: await store.countListings('published'),
+      viewings: await store.countViewings(),
+      conversations: await store.countConversations()
     });
   });
 
-  app.get('/admin/listings', (c) => {
+  app.get('/admin/listings', async (c) => {
     const store = c.get('store');
     const status = parseStatusFilter(c.req.query('status'));
-    const items = store
-      .listAllListings(status)
-      .map((listing) => store.listingDto(listing));
+    const listings = await store.listAllListings(status);
+    const items = await Promise.all(listings.map((listing) => presentListing(c, listing)));
     return c.json({ items });
   });
 
   const moderate =
-    (target: ListingStatus) => (c: Context<{ Variables: AppVariables }>) => {
-    const store = c.get('store');
-    const listing = store.listingById(c.req.param('id')!);
-    if (!listing) throw ApiError.notFound('listing not found');
-    if (!canTransition(listing.status, target, listing.kind)) {
-      throw ApiError.conflict(
-        transitionErrorMessage(listing.status, target, listing.kind)
-      );
-    }
-    const updated = store.updateListing(listing.id, {
-      status: target,
-      updated_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
-    });
-    return c.json(store.listingDto(updated!));
-  };
+    (target: ListingStatus) => async (c: Context<{ Variables: AppVariables }>) => {
+      const store = c.get('store');
+      const listing = await store.listingById(c.req.param('id')!);
+      if (!listing) throw ApiError.notFound('listing not found');
+      if (!canTransition(listing.status, target, listing.kind)) {
+        throw ApiError.conflict(transitionErrorMessage(listing.status, target, listing.kind));
+      }
+      const updated = await store.updateListing(listing.id, {
+        status: target,
+        updated_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
+      });
+      return c.json(await presentListing(c, updated!));
+    };
 
   app.post('/admin/listings/:id/approve', moderate('published'));
   app.post('/admin/listings/:id/reject', moderate('rejected'));
 
-  app.get('/admin/users', (c) => {
+  app.get('/admin/users', async (c) => {
     const store = c.get('store');
-    return c.json({ items: store.listUsers().map(userDto) });
+    return c.json({ items: (await store.listUsers()).map(userDto) });
   });
 
   return app;

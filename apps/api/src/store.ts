@@ -1,9 +1,8 @@
 /**
  * Repository layer. `Store` is the data-access contract used by the route
- * handlers; `InMemoryStore` is the fully working dev implementation (seeded
- * identically to the Rust seed). A Postgres/Drizzle implementation can be
- * added later against the same interface — see src/db/schema.ts for the
- * matching schema and README "Storage".
+ * handlers; `InMemoryStore` is the zero-setup dev implementation (seeded
+ * identically to the Rust seed). `PostgresStore` implements the same interface
+ * when DATABASE_URL is configured — see src/db/schema.ts and README "Storage".
  *
  * Records use snake_case field names so they serialize to the exact Rust
  * DTO wire format without mapping code.
@@ -128,51 +127,53 @@ export interface MessageRecord {
 // Store contract
 // ---------------------------------------------------------------------------
 
+export type StoreResult<T> = T | Promise<T>;
+
 export interface Store {
   // users & roles
-  userById(id: string): UserRecord | undefined;
-  userByPhone(phone: string): UserRecord | undefined;
-  createUser(input: { phone: string; name: string; role: Role }): UserRecord;
-  addRole(userId: string, role: Role): void;
-  markVerified(userId: string): void;
-  listUsers(): UserRecord[];
-  countUsers(): number;
+  userById(id: string): StoreResult<UserRecord | undefined>;
+  userByPhone(phone: string): StoreResult<UserRecord | undefined>;
+  createUser(input: { phone: string; name: string; role: Role }): StoreResult<UserRecord>;
+  addRole(userId: string, role: Role): StoreResult<void>;
+  markVerified(userId: string): StoreResult<void>;
+  listUsers(): StoreResult<UserRecord[]>;
+  countUsers(): StoreResult<number>;
   // otp codes
-  createOtp(rec: OtpRecord): void;
-  latestOtp(phone: string): OtpRecord | undefined;
-  countOtpsSince(phone: string, since: string): number;
-  setOtpAttempts(id: string, attempts: number): void;
-  consumeOtp(id: string, at: string): void;
+  createOtp(rec: OtpRecord): StoreResult<void>;
+  latestOtp(phone: string): StoreResult<OtpRecord | undefined>;
+  countOtpsSince(phone: string, since: string): StoreResult<number>;
+  setOtpAttempts(id: string, attempts: number): StoreResult<void>;
+  consumeOtp(id: string, at: string): StoreResult<void>;
   // refresh tokens
-  createRefreshToken(rec: RefreshTokenRecord): void;
-  refreshTokenByHash(hash: string): RefreshTokenRecord | undefined;
-  revokeRefreshToken(id: string, at: string): void;
+  createRefreshToken(rec: RefreshTokenRecord): StoreResult<void>;
+  refreshTokenByHash(hash: string): StoreResult<RefreshTokenRecord | undefined>;
+  revokeRefreshToken(id: string, at: string): StoreResult<void>;
   // listings
-  listingById(id: string): ListingRecord | undefined;
-  listListings(filter: SearchFilter): { items: ListingRecord[]; total: number };
-  createListing(rec: ListingRecord): void;
-  updateListing(id: string, patch: Partial<ListingRecord>): ListingRecord | undefined;
-  deleteListing(id: string): void;
-  listByOwner(ownerId: string): ListingRecord[];
-  listAllListings(status?: ListingStatus): ListingRecord[];
-  countListings(status?: ListingStatus): number;
-  listingDto(listing: ListingRecord): ListingDto;
+  listingById(id: string): StoreResult<ListingRecord | undefined>;
+  listListings(filter: SearchFilter): StoreResult<{ items: ListingRecord[]; total: number }>;
+  createListing(rec: ListingRecord): StoreResult<void>;
+  updateListing(id: string, patch: Partial<ListingRecord>): StoreResult<ListingRecord | undefined>;
+  deleteListing(id: string): StoreResult<void>;
+  listByOwner(ownerId: string): StoreResult<ListingRecord[]>;
+  listAllListings(status?: ListingStatus): StoreResult<ListingRecord[]>;
+  countListings(status?: ListingStatus): StoreResult<number>;
+  listingDto(listing: ListingRecord): StoreResult<ListingDto>;
   // favorites
-  listFavoriteListings(userId: string): ListingRecord[];
-  addFavorite(userId: string, listingId: string): void;
-  removeFavorite(userId: string, listingId: string): void;
+  listFavoriteListings(userId: string): StoreResult<ListingRecord[]>;
+  addFavorite(userId: string, listingId: string): StoreResult<void>;
+  removeFavorite(userId: string, listingId: string): StoreResult<void>;
   // viewings
-  createViewing(rec: ViewingRecord): void;
-  listViewings(userId: string): ViewingListItem[];
-  countViewings(): number;
+  createViewing(rec: ViewingRecord): StoreResult<void>;
+  listViewings(userId: string): StoreResult<ViewingListItem[]>;
+  countViewings(): StoreResult<number>;
   // conversations & messages
-  conversationByListingCustomer(listingId: string, customerId: string): ConversationRecord | undefined;
-  createConversation(rec: ConversationRecord): void;
-  conversationById(id: string): ConversationRecord | undefined;
-  listConversations(userId: string): ConversationListItem[];
-  countConversations(): number;
-  addMessage(rec: MessageRecord): void;
-  listMessages(conversationId: string): MessageRecord[];
+  conversationByListingCustomer(listingId: string, customerId: string): StoreResult<ConversationRecord | undefined>;
+  createConversation(rec: ConversationRecord): StoreResult<void>;
+  conversationById(id: string): StoreResult<ConversationRecord | undefined>;
+  listConversations(userId: string): StoreResult<ConversationListItem[]>;
+  countConversations(): StoreResult<number>;
+  addMessage(rec: MessageRecord): StoreResult<void>;
+  listMessages(conversationId: string): StoreResult<MessageRecord[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -512,7 +513,14 @@ export class InMemoryStore implements Store {
   }
 }
 
-/** Factory: the dev store is in-memory and seeded; zero setup required. */
-export function createStore(): Store {
+/** Select persistent Postgres only when DATABASE_URL is explicitly configured. */
+export async function createStore(options: { databaseUrl?: string } = {}): Promise<Store> {
+  if (options.databaseUrl) {
+    // Keep node:pg and its Node builtins out of the Cloudflare Worker bundle.
+    // The specifier is intentionally runtime-loaded; Node/tsx resolve it normally.
+    const postgresModulePath = './db/postgres-store.js';
+    const postgresModule = (await import(/* @vite-ignore */ postgresModulePath)) as typeof import('./db/postgres-store.js');
+    return postgresModule.createPostgresStore(options.databaseUrl);
+  }
   return new InMemoryStore(true);
 }

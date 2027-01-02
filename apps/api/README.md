@@ -25,6 +25,8 @@ KUTHURI_DEV_OTP=1 npm start
 
 `KUTHURI_DEV_OTP=1` returns `dev_code` from the OTP request endpoint for local sign-in. Do not enable it in production. If `KUTHURI_JWT_SECRET` is unset, the server logs a loud development warning and uses a public development fallback; set a strong secret outside local development.
 
+Public listing `lat`/`lng` values are approximate by default. The API derives a deterministic 300–500 metre offset with HMAC-SHA256 using `KUTHURI_LOCATION_SALT`, or the JWT secret when no separate salt is configured. Owners and admins receive exact coordinates in their authorized listing responses; public lists, details, and customer favorites receive approximate values. Keep the salt secret and stable across instances so pins do not move between replicas.
+
 Useful scripts:
 
 | Script | Purpose |
@@ -35,6 +37,8 @@ Useful scripts:
 | `npm test` | Run the Vitest/Hono API suite |
 | `npm run typecheck` | Typecheck source, functions, and tests |
 | `npm run db:push` | Apply the Drizzle Postgres schema using `DATABASE_URL` |
+| `npm run db:migrate` | Apply tracked SQL migrations using `DATABASE_URL` |
+| `npm run db:seed` | Apply migrations and insert the deterministic demo seed idempotently |
 
 ## Environment variables
 
@@ -44,9 +48,16 @@ Copy `apps/api/.env.example` as a reference and export the values in your shell 
 | --- | --- | --- |
 | `PORT` | No | Node HTTP port; defaults to `8080`. Ignored by Worker/Vercel routing. |
 | `KUTHURI_JWT_SECRET` | Yes in production | HS256 access/refresh signing secret. Never commit a real value. |
+| `KUTHURI_LOCATION_SALT` | No | Server-only HMAC salt for public listing location offsets. Defaults to `KUTHURI_JWT_SECRET`; use a separate strong random value in production. |
 | `KUTHURI_DEV_OTP` | No | Set to `1` or `true` to return development OTP codes. |
 | `KUTHURI_CORS_ORIGINS` | No | Comma-separated allowed browser origins. `CORS_ORIGINS` is accepted as an alias. Localhost and `127.0.0.1` development origins are also allowed. |
-| `DATABASE_URL` | No for the dev server | Postgres URL used by Drizzle provisioning for Neon/Supabase. See the storage note below. |
+| `DATABASE_URL` | No for zero-setup dev | Selects the persistent Postgres repository on Node/Vercel. Unset uses the seeded in-memory store. See the storage note below. |
+| `UPLOAD_DIR` | No | Local development upload directory; defaults to the OS temp directory. |
+| `PUBLIC_UPLOAD_URL` | No | Public base URL for locally stored files; defaults to the request origin plus `/api/v1/uploads/files`. |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` | No | Enable R2 presigned uploads. Use secret storage for the first three values; no real credentials are committed. |
+| `R2_REGION`, `R2_ENDPOINT` | No | Optional R2 region (default `auto`) and S3-compatible endpoint override. |
+| `COOKIE_SECURE` | No | Set to `1`/`true` to force the refresh cookie's `Secure` flag. |
+| `COOKIE_SAMESITE` | No | Defaults to `Lax`. For a cross-site web/API deployment, set `None` and use HTTPS so the cookie is sent with credentialed fetches. |
 
 Example local CORS configuration:
 
@@ -77,19 +88,28 @@ Errors have this shape:
 
 ## Storage
 
-> **Top next step:** implement a Postgres-backed `Store` selected by `DATABASE_URL`, while keeping the seeded in-memory store as the default for development and tests. The current runtime does not provide persistence.
+The zero-setup development runtime uses the seeded `InMemoryStore` in `src/store.ts` when `DATABASE_URL` is unset. Data is reset when the process or Worker isolate restarts; no database setup is required for local development and tests.
 
-The zero-setup development runtime uses the seeded `InMemoryStore` in `src/store.ts`. Data is reset when the process or Worker isolate restarts; no database setup is required for local development and tests.
+Set `DATABASE_URL` on Node or Vercel to select `PostgresStore`, which implements the same `Store` contract through Drizzle and `node-postgres`:
 
-Postgres provisioning files are included:
+```bash
+export DATABASE_URL='postgresql://user:password@host.neon.tech/kuthuri?sslmode=require'
+npm run db:migrate
+npm run db:seed
+npm run dev
+```
 
-- `src/db/schema.ts` — Drizzle schema for Neon/Supabase.
-- `src/db/migrations/0001_init.sql` — PostgreSQL migration.
-- `drizzle.config.ts` — reads `DATABASE_URL`.
+The server also applies migrations and the idempotent demo seed during store initialization. `src/db/schema.ts` and `src/db/migrations/0001_init.sql` define the schema; `drizzle.config.ts` supports Drizzle tooling. Local Docker Postgres is supported without TLS by default, while Neon/Supabase hosts and `sslmode=require` enable TLS.
 
-The schema and migration are present and typechecked, but the current runtime does **not** yet switch `createStore()` to a Postgres repository when `DATABASE_URL` is set. A persistent Postgres repository can implement the existing `Store` interface without changing the HTTP contract.
+**Verification limit:** this VM has no Docker, `psql`, or real Postgres service. The repository mapping and SSL configuration are unit-tested and the project typechecks, but a real Neon/Supabase/local Postgres integration test has not been run. Run the migration, seed, and API smoke tests against your database before relying on persistence in production. A timeboxed PGlite 0.5.17 test-only `node-postgres` adapter attempt failed during seed with `e.types?.forEach is not a function`; the test and dependency were reverted, and PGlite is not a supported integration path in this phase.
 
-Cloudflare D1 is SQLite-based, not Postgres-based. For a D1-backed deployment, provide a D1 repository and a SQLite-flavored migration (the legacy `db/migrations/0001_init.sql` is a reference); do not apply the Postgres schema to D1. The Worker currently uses the same in-memory store as local development.
+For local uploads, `POST /api/v1/uploads/local` stores validated JPEG/PNG/WebP files outside the repository by default and serves them from `/api/v1/uploads/files/:key`. Set `UPLOAD_DIR` and `PUBLIC_UPLOAD_URL` to override those defaults. `POST /api/v1/uploads/presign` returns SigV4-presigned R2 PUT URLs when the `R2_*` variables are configured; otherwise it returns `503 upload_unavailable`. Uploads are limited to 5 files, 5 MiB each, with JPEG/PNG/WebP content types.
+
+The web refresh token is also available in the `kuthuri_refresh` HttpOnly cookie. Bearer refresh tokens remain in JSON for native clients. The cookie defaults to `SameSite=Lax`; set `COOKIE_SAMESITE=None` and HTTPS for a cross-site web/API deployment, and allow the exact web origin in CORS.
+
+Cloudflare D1 is SQLite-based, not Postgres-based. Do not set `DATABASE_URL` on a Worker expecting `node:pg` or filesystem uploads to work there. The Worker currently uses the in-memory store; a D1 repository and SQLite-flavored migration would be required for persistent Worker storage. Slice 2 did not add a `drizzle-orm/neon-http` repository: the current implementation is coupled to `NodePgDatabase`, `pg::Pool`, and filesystem migration loading, so a separate Worker-safe repository and Wrangler validation are required. Node/Vercel Postgres and local-disk uploads are the supported persistent/development paths in this phase.
+
+OTP request and verification attempt limits remain enforced per phone (5 requests per 15 minutes and 5 failed attempts). These limits use the selected store; an in-memory store resets with the process, and there is no shared distributed rate limiter across serverless instances. Use platform/WAF rate limiting at the edge for production abuse protection.
 
 ## Cloudflare Workers (free tier)
 
@@ -100,7 +120,7 @@ npx wrangler deploy
 npx wrangler secret put KUTHURI_JWT_SECRET
 ```
 
-`wrangler.toml` points to `src/worker.ts`, which exports the Hono application as a Worker fetch handler. Use `npx wrangler dev` for local Worker preview. Configure `KUTHURI_CORS_ORIGINS` and other non-secret settings in `[vars]` or the Cloudflare dashboard. Remember the in-memory storage limitation above when deploying beyond a demo.
+`wrangler.toml` points to `src/worker.ts`, which exports the Hono application as a Worker fetch handler. Use `npx wrangler dev` for local Worker preview. Configure `KUTHURI_CORS_ORIGINS` and other non-secret settings in `[vars]` or the Cloudflare dashboard. Leave `DATABASE_URL` unset on Workers: the current Worker uses the in-memory store because `node:pg` and local-disk uploads are Node-only.
 
 ## Vercel (free tier)
 
@@ -110,7 +130,7 @@ Deploy with **apps/api as the project root** so Vercel discovers the functions:
 - `api/[...path].ts` forwards all `/api/*` paths to the same Hono application.
 - `vercel.json` maps the root health check to `/api/v1/health`.
 
-Add `KUTHURI_JWT_SECRET` and the deployed web origin to `KUTHURI_CORS_ORIGINS` in the Vercel environment variables. Do not enable `KUTHURI_DEV_OTP` in production. Vercel functions use the in-memory store unless a persistent `Store` implementation is added.
+Add `KUTHURI_JWT_SECRET` and the deployed web origin to `KUTHURI_CORS_ORIGINS` in the Vercel environment variables. Do not enable `KUTHURI_DEV_OTP` in production. Vercel's Node functions can use `DATABASE_URL` for `PostgresStore`; run `npm run db:migrate` and `npm run db:seed` against that database during provisioning. For a cross-site web origin, also configure `COOKIE_SAMESITE=None` and HTTPS.
 
 ## Checks
 

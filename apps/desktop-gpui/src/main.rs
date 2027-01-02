@@ -2,8 +2,8 @@ mod api;
 mod tokens;
 mod ui;
 
-use gpui::{App, Bounds, QuitMode, WindowBounds, WindowOptions, px, size};
 use gpui::prelude::*;
+use gpui::{App, Bounds, QuitMode, WindowBounds, WindowOptions, px, size};
 use gpui_platform::application;
 
 use ui::HomeScreen;
@@ -18,7 +18,7 @@ fn main() {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
                 },
-                |_, cx| cx.new(|_| HomeScreen::new(api::load_listings())),
+                |_, cx| cx.new(HomeScreen::new),
             )
             .detach_and_log_err(cx);
             cx.activate(true);

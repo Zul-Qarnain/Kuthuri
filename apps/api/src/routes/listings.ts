@@ -22,28 +22,23 @@ import {
   type PatchListingInput
 } from '../validation.js';
 import { readJson } from './auth.js';
+import { presentListing } from './listing-presenter.js';
 
 export function listingRoutes(): Hono<{ Variables: AppVariables }> {
   const app = new Hono<{ Variables: AppVariables }>();
 
-  // -------------------------------------------------------------------------
-  // GET /listings (public search, published only)
-  // -------------------------------------------------------------------------
   app.get('/listings', async (c) => {
     const store = c.get('store');
     const filter = parseSearchFilter(c.req.query());
-    const { items, total } = store.listListings(filter);
+    const { items, total } = await store.listListings(filter);
     return c.json({
-      items: items.map((l) => store.listingDto(l)),
+      items: await Promise.all(items.map((listing) => presentListing(c, listing))),
       total,
       page: filter.page,
       per_page: filter.per_page
     });
   });
 
-  // -------------------------------------------------------------------------
-  // POST /listings (homeowner or admin; created as pending)
-  // -------------------------------------------------------------------------
   app.post('/listings', requireAuth, async (c) => {
     const store = c.get('store');
     const user = c.get('user')!;
@@ -74,36 +69,28 @@ export function listingRoutes(): Hono<{ Variables: AppVariables }> {
       created_at: now,
       updated_at: now
     };
-    store.createListing(listing);
-    return c.json(store.listingDto(listing), 201);
+    await store.createListing(listing);
+    return c.json(await presentListing(c, listing), 201);
   });
 
-  // -------------------------------------------------------------------------
-  // GET /listings/:id
-  // -------------------------------------------------------------------------
-  app.get('/listings/:id', optionalAuth, (c) => {
+  app.get('/listings/:id', optionalAuth, async (c) => {
     const store = c.get('store');
-    const listing = store.listingById(c.req.param('id')!);
+    const listing = await store.listingById(c.req.param('id')!);
     if (!listing) throw ApiError.notFound('listing not found');
     if (listing.status !== 'published') {
-      // Non-public listing: only the owner or an admin (with a valid Bearer
-      // token) may see it; everyone else gets a 404.
       const user = c.get('user');
       const allowed =
         user !== undefined &&
         (user.id === listing.owner_id || user.roles.some((r) => isAdmin(r)));
       if (!allowed) throw ApiError.notFound('listing not found');
     }
-    return c.json(store.listingDto(listing));
+    return c.json(await presentListing(c, listing));
   });
 
-  // -------------------------------------------------------------------------
-  // PATCH /listings/:id (owner or admin)
-  // -------------------------------------------------------------------------
   app.patch('/listings/:id', requireAuth, async (c) => {
     const store = c.get('store');
     const user = c.get('user')!;
-    const listing = store.listingById(c.req.param('id')!);
+    const listing = await store.listingById(c.req.param('id')!);
     if (!listing) throw ApiError.notFound('listing not found');
     const admin = user.roles.some((r) => isAdmin(r));
     if (listing.owner_id !== user.id && !admin) {
@@ -111,9 +98,6 @@ export function listingRoutes(): Hono<{ Variables: AppVariables }> {
     }
     const patch = validatePatchListing((await readJson(c)) as PatchListingInput);
 
-    // Status changes go through the core lifecycle. Owners may only move a
-    // listing to archived/rented/sold (kind-appropriate); admins may perform
-    // any valid transition.
     let newStatus: ListingStatus | undefined;
     if (patch.status !== undefined && patch.status !== listing.status) {
       const target = patch.status as ListingStatus;
@@ -123,17 +107,17 @@ export function listingRoutes(): Hono<{ Variables: AppVariables }> {
         ? canTransition(listing.status, target, kind)
         : ownerAllowed && canTransition(listing.status, target, kind);
       if (!allowed) {
-        throw ApiError.conflict(
-          `invalid status transition from ${listing.status} to ${target}`
-        );
+        throw ApiError.conflict(`invalid status transition from ${listing.status} to ${target}`);
       }
       newStatus = target;
     }
 
-    const updated = store.updateListing(listing.id, {
+    const updated = await store.updateListing(listing.id, {
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.kind !== undefined ? { kind: patch.kind as ListingRecord['kind'] } : {}),
-      ...(patch.property_type !== undefined ? { property_type: patch.property_type as ListingRecord['property_type'] } : {}),
+      ...(patch.property_type !== undefined
+        ? { property_type: patch.property_type as ListingRecord['property_type'] }
+        : {}),
       ...(patch.price_bdt !== undefined ? { price_bdt: patch.price_bdt } : {}),
       ...(patch.area !== undefined ? { area: patch.area } : {}),
       ...(patch.address !== undefined ? { address: patch.address } : {}),
@@ -148,35 +132,30 @@ export function listingRoutes(): Hono<{ Variables: AppVariables }> {
       ...(newStatus !== undefined ? { status: newStatus } : {}),
       updated_at: nowRfc3339()
     });
-    return c.json(store.listingDto(updated!));
+    return c.json(await presentListing(c, updated!));
   });
 
-  // -------------------------------------------------------------------------
-  // DELETE /listings/:id (owner or admin; hard delete with cascade)
-  // -------------------------------------------------------------------------
-  app.delete('/listings/:id', requireAuth, (c) => {
+  app.delete('/listings/:id', requireAuth, async (c) => {
     const store = c.get('store');
     const user = c.get('user')!;
-    const listing = store.listingById(c.req.param('id')!);
+    const listing = await store.listingById(c.req.param('id')!);
     if (!listing) throw ApiError.notFound('listing not found');
     const admin = user.roles.some((r) => isAdmin(r));
     if (listing.owner_id !== user.id && !admin) {
       throw ApiError.forbidden('not your listing');
     }
-    store.deleteListing(listing.id);
+    await store.deleteListing(listing.id);
     return c.json({ deleted: true });
   });
 
-  // -------------------------------------------------------------------------
-  // GET /me/listings (homeowner or admin)
-  // -------------------------------------------------------------------------
-  app.get('/me/listings', requireAuth, (c) => {
+  app.get('/me/listings', requireAuth, async (c) => {
     const store = c.get('store');
     const user = c.get('user')!;
     if (!user.roles.some((r) => canCreateListing(r))) {
       throw ApiError.forbidden('only homeowners or admins have listings');
     }
-    const items = store.listByOwner(user.id).map((l) => store.listingDto(l));
+    const listings = await store.listByOwner(user.id);
+    const items = await Promise.all(listings.map((listing) => presentListing(c, listing)));
     return c.json({ items });
   });
 

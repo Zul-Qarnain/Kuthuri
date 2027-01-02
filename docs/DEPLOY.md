@@ -1,8 +1,8 @@
 # Deploy Kuthuri on free tiers
 
-**Updated:** 2027-01-01. These are deployment instructions, not a claim that accounts, domains, or production services have been created.
+**Updated:** 2027-01-02. These are deployment instructions, not a claim that accounts, domains, or production services have been created.
 
-> **Persistence warning:** the current API runtime is seeded in-memory. `DATABASE_URL` provisions the Drizzle Postgres schema only; it does not select a Postgres repository. The top next step is to implement and test that repository before relying on deployed data. See [Architecture](../docs/ARCHITECTURE.md) and [`apps/api/README.md`](../apps/api/README.md).
+> **Persistence note:** Node and Vercel select the Drizzle Postgres repository when `DATABASE_URL` is set; unset keeps the seeded in-memory fallback. The current VM has no real Postgres service, so mapping/SSL unit tests pass but live Neon/Supabase/local integration remains unverified. Cloudflare Workers remain on the seeded in-memory store in the supported configuration. Slice 2 did not add a `drizzle-orm/neon-http` path because the current repository is coupled to `NodePgDatabase`, `pg::Pool`, and filesystem migrations; adding one requires a separate Worker-safe repository and bundle validation. Setting `DATABASE_URL` on the current Worker is unsupported. See [`apps/api/README.md`](../apps/api/README.md).
 
 ## Choose a topology
 
@@ -11,8 +11,9 @@ You can deploy the web app and API to different providers. The API origin is sha
 ```text
 Web origin  ──HTTPS──> API origin /api/v1
 Native app  ──HTTPS──> API origin /api/v1
-API         ──future Postgres repository──> Neon or Supabase
-Media       ──later R2 integration──> object storage
+API (Node/Vercel) ──Drizzle Postgres repository──> Neon or Supabase
+API (Worker)      ──seeded in-memory store (not persistent)──> isolate memory
+Media       ──R2 presigned uploads / local dev disk──> object storage
 ```
 
 Use an API origin such as `https://api.example.com`, not a URL already ending in `/api/v1`. The web and native clients append `/api/v1` themselves.
@@ -23,14 +24,18 @@ Use an API origin such as `https://api.example.com`, not a URL already ending in
 | --- | --- | --- |
 | `PUBLIC_API_URL` | Web build/runtime and native client configuration | API origin only, for example `https://api.example.com`; do not append `/api/v1`. |
 | `API_URL` | Optional web SSR server environment | Server-only API origin override when `PUBLIC_API_URL` is not suitable for SSR. |
-| `DATABASE_URL` | API/Drizzle provisioning | Postgres connection string for Neon/Supabase. It currently does not enable persistent runtime storage. |
+| `DATABASE_URL` | Node/Vercel API secret environment | Selects the persistent Drizzle Postgres repository for Neon/Supabase/local Postgres. Unset uses the seeded in-memory fallback; do not set it on the current Worker. |
 | `KUTHURI_JWT_SECRET` | API secret manager/dashboard | Strong random HS256 secret. Store it in Vercel/Cloudflare secrets, never in Git or docs. |
+| `KUTHURI_LOCATION_SALT` | Optional API secret environment | Server-only HMAC salt for public listing location offsets. Defaults to `KUTHURI_JWT_SECRET`; use a separate strong random value for defense in depth. |
 | `CORS_ORIGINS` | API environment | Comma-separated exact browser origins, for example `https://web.example.com`. `KUTHURI_CORS_ORIGINS` is also accepted. |
 | `KUTHURI_DEV_OTP` | API environment | Leave unset in production. `1`/`true` exposes `dev_code`. |
 | `ADAPTER` | Web build environment | `vercel` or `cloudflare`; this is a build selector, not a secret. |
 | `PORT` | Local Node API only | Defaults to `8080`; provider platforms assign their own routing. |
+| `COOKIE_SAMESITE`, `COOKIE_SECURE` | API environment | Refresh cookie defaults to `Lax`; use `None` plus HTTPS/`Secure` for a cross-site web/API origin. |
+| `UPLOAD_DIR`, `PUBLIC_UPLOAD_URL` | Node API environment | Optional local-disk upload directory and public file base URL. |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` | API secret environment | Optional R2 presigned-upload configuration; never commit credentials. |
 
-Localhost development can use `http://localhost:5173` and `http://127.0.0.1:8080`. Production CORS entries must match the exact scheme, host, and port of the web origin; a path is not an origin.
+Localhost development can use `http://localhost:5173` and `http://127.0.0.1:8080`. Production CORS entries must match the exact scheme, host, and port of the web origin; a path is not an origin. Credentialed refresh-cookie requests also require the allowed origin and appropriate `SameSite`/`Secure` settings; bearer tokens remain available to native clients.
 
 ## Vercel: web and API functions
 
@@ -42,7 +47,7 @@ Use two Vercel projects from the same repository so each has the correct project
 2. Set **Root Directory** to `apps/api` and the framework preset to **Other**.
 3. Use Vercel's function detection for `api/index.ts` and `api/[...path].ts`; do not configure a static output directory. The included `vercel.json` maps `/health` to `/api/v1/health`.
 4. If using the dashboard, set Install Command to `npm ci`. A build command of `npm run build` may be used for compilation, but leave the output path empty so the functions remain deployed. The CLI alternative below avoids a static-output ambiguity.
-5. Add `KUTHURI_JWT_SECRET` as an encrypted production environment variable. Add `CORS_ORIGINS` with the planned web origin. Leave `KUTHURI_DEV_OTP` unset.
+5. Add `KUTHURI_JWT_SECRET` as an encrypted production environment variable. Optionally add a separate strong `KUTHURI_LOCATION_SALT` for public map privacy; otherwise the JWT secret is used. Add `CORS_ORIGINS` with the planned web origin. Leave `KUTHURI_DEV_OTP` unset. For persistent storage, add `DATABASE_URL` and run `npm run db:migrate` plus `npm run db:seed` against that database during provisioning; for a cross-site web origin set `COOKIE_SAMESITE=None` and use HTTPS.
 6. Deploy and record the generated `https://<api-project>.vercel.app` origin. Test `/health` and `/api/v1/health`.
 
 CLI alternative after `vercel login`:
@@ -51,6 +56,7 @@ CLI alternative after `vercel login`:
 cd apps/api
 npx vercel link
 npx vercel env add KUTHURI_JWT_SECRET production
+# Optional: npx vercel env add KUTHURI_LOCATION_SALT production
 npx vercel env add CORS_ORIGINS production
 npx vercel deploy --prod
 ```
@@ -78,6 +84,7 @@ From `apps/api`:
 ```bash
 npm ci
 npx wrangler secret put KUTHURI_JWT_SECRET
+# Optional: npx wrangler secret put KUTHURI_LOCATION_SALT
 ```
 
 Set non-secret configuration in `wrangler.toml` or the Workers dashboard, for example:
@@ -95,7 +102,7 @@ npx wrangler deploy
 
 `wrangler.toml` points to `src/worker.ts`. Record the generated `https://<worker>.workers.dev` origin and test `/health` and `/api/v1/health`.
 
-**Storage caveat:** the Worker currently uses the same in-memory store as local development. Do not add a Postgres connection string expecting it to make the Worker persistent. A future repository must also use a Cloudflare-compatible Postgres driver or a D1-specific implementation.
+**Storage caveat:** the supported Worker configuration uses the same in-memory store as local development. Do not add `DATABASE_URL` expecting `node:pg` to make the Worker persistent. The Node repository uses `NodePgDatabase` and `pg::Pool`, and migration loading uses Node filesystem APIs; the Worker bundle must keep those Node builtins out of its graph. No Neon HTTP driver path was added in Slice 2 because that would require a separate Worker-safe repository and a new Wrangler build check. Local-disk uploads are also Node-only. A future D1 repository needs a SQLite-flavored migration, or a separately validated Cloudflare-compatible Postgres driver.
 
 ### 2. Build and deploy the SvelteKit app to Pages
 
@@ -125,11 +132,12 @@ Cloudflare's current SvelteKit guide also supports Workers Static Assets; that i
 
    ```bash
    export DATABASE_URL='postgresql://user:password@host.neon.tech/database?sslmode=require'
-   npm run db:push
+   npm run db:migrate
+   npm run db:seed
    ```
 
-   The value above is a placeholder, not a credential to commit. Alternatively, apply `src/db/migrations/0001_init.sql` with your migration runner.
-4. Add the same value to the API deployment's secret environment variables only when the Postgres repository is implemented. At present, setting it still does not change the in-memory runtime.
+   The value above is a placeholder, not a credential to commit. The server also applies migrations and the idempotent seed when `PostgresStore` initializes; `npm run db:push` remains available for Drizzle tooling.
+4. Add the same value to the Node/Vercel API deployment's secret environment variables to select the persistent repository. Verify a listing write and read after deployment; live integration was not tested in the development VM.
 
 Neon's current free plan includes quotas for projects, branches, compute, storage, and network transfer; see the limits table below. Scale-to-zero and connection pooling affect latency and connection behavior.
 
@@ -137,8 +145,8 @@ Neon's current free plan includes quotas for projects, branches, compute, storag
 
 1. Create a Supabase project and open **Project Settings > Database > Connect**.
 2. Choose the connection string appropriate for serverless/pooled use and store the database password in the API secret manager.
-3. Apply `apps/api/src/db/migrations/0001_init.sql` through the Supabase SQL editor or run `npm run db:push` from `apps/api` with `DATABASE_URL` set.
-4. Configure the deployment's `DATABASE_URL` only as provisioning configuration for now. Persistent API reads/writes require the future Postgres `Store` implementation.
+3. Apply `apps/api/src/db/migrations/0001_init.sql` through the Supabase SQL editor, or run `npm run db:migrate` and `npm run db:seed` from `apps/api` with `DATABASE_URL` set.
+4. Configure the Node/Vercel deployment's `DATABASE_URL` to select the persistent `PostgresStore`, then verify reads and writes. Do not configure it on the current Cloudflare Worker.
 
 Supabase free projects can be paused after inactivity, and database size/egress/MAU quotas apply; see the current pricing source below.
 
@@ -147,7 +155,7 @@ Supabase free projects can be paused after inactivity, and database size/egress/
 - **Vercel:** add the domain in each project's Domains settings, configure the provider's DNS records, and wait for certificate issuance. Use the final HTTPS origins in `PUBLIC_API_URL` and `CORS_ORIGINS`.
 - **Cloudflare Pages:** add the site domain under the Pages project's Custom domains settings. For the API Worker, use Workers **Settings > Domains & Routes** to add a custom domain or route. Do not put a path in a CORS origin.
 - Use separate origins for web and API when they are separate services. Redirects should preserve HTTPS and should not change the API `/api/v1` prefix.
-- Never place `KUTHURI_JWT_SECRET`, database passwords, or OTP development codes in DNS, source files, or public environment examples.
+- Never place `KUTHURI_JWT_SECRET`, `KUTHURI_LOCATION_SALT`, database passwords, or OTP development codes in DNS, source files, or public environment examples.
 
 ## Free-tier limits checked
 
@@ -161,7 +169,7 @@ These figures were read from official provider pages on 2027-01-01. They can cha
 | Supabase | 2 active projects; projects pause after one week of inactivity; 50,000 MAU; 500 MB database; shared CPU/500 MB RAM; 5 GB egress; 5 GB cached egress; 1 GB file storage; unlimited API requests | [Supabase pricing](https://supabase.com/pricing) |
 | Vercel Hobby | 100 GB/month fast data transfer; 10 GB origin transfer; 1M CDN requests; 1M function invocations; 4 CPU-hours; 360 GB-hours memory; 300s maximum function duration; 200 projects; 100 deployments/day; 50 domains/project; 64 KB total environment variables/deployment | [Vercel Hobby plan](https://vercel.com/docs/plans/hobby) |
 
-Free tiers are not a persistence or availability guarantee. Monitor function errors, Worker CPU limits, database connections, egress, and build usage. The current in-memory API can lose state between isolates/instances even when a provider quota has not been reached.
+Free tiers are not a persistence or availability guarantee. Monitor function errors, Worker CPU limits, database connections, egress, and build usage. The seeded in-memory fallback and current Worker can lose state between processes/isolates even when a provider quota has not been reached. Use the Node/Vercel Postgres path for persistent deployments only after its real-database smoke test passes; the current Worker is not persistent.
 
 ## Additional primary sources
 

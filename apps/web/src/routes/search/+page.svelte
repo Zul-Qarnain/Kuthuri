@@ -3,11 +3,10 @@
   import { navigating } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import ListingCard from '$lib/components/ListingCard.svelte';
-  import { formatPriceShort } from '$lib/format';
+  import MapView from '$lib/components/MapView.svelte';
   import {
     AREAS,
     PROPERTY_TYPES,
-    type Listing,
     type ListingFilters,
     type ListingKind,
     type PropertyType
@@ -76,31 +75,6 @@
     { label: '3', value: 3 },
     { label: '4+', value: 4 }
   ];
-
-  // Price pins positioned from real listing coordinates, clamped so pins stay
-  // fully inside the map panel (the pin is centered on its point).
-  const pins = $derived.by(() => {
-    const items = data.items.filter(
-      (l): l is Listing & { lat: number; lng: number } =>
-        typeof l.lat === 'number' && typeof l.lng === 'number'
-    );
-    if (items.length === 0) return [];
-    const lats = items.map((l) => l.lat);
-    const lngs = items.map((l) => l.lng);
-    const minLat = Math.min(...lats);
-    const maxLat = Math.max(...lats);
-    const minLng = Math.min(...lngs);
-    const maxLng = Math.max(...lngs);
-    const latSpan = maxLat - minLat || 1;
-    const lngSpan = maxLng - minLng || 1;
-    const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
-    return items.slice(0, 8).map((l) => ({
-      id: l.id,
-      price: formatPriceShort(l.price_bdt, l.kind),
-      left: clamp(12 + ((l.lng - minLng) / lngSpan) * 76, 12, 88),
-      top: clamp(10 + ((maxLat - l.lat) / latSpan) * 80, 10, 90)
-    }));
-  });
 
   const heading = $derived(
     `${data.total} ${data.total === 1 ? 'home' : 'homes'}${
@@ -272,33 +246,10 @@
     </section>
 
     <aside class="map-wrap" aria-label="Map preview">
-      <div class="map-panel">
-        <svg class="map-lines" viewBox="0 0 400 560" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 110 H400" />
-          <path d="M0 290 H400" />
-          <path d="M0 450 H400" />
-          <path d="M90 0 V560" />
-          <path d="M260 0 V560" />
-          <path d="M0 560 L400 190" />
-          <path d="M330 0 L400 90" />
-        </svg>
-
-        <span class="map-label">
-          <Icon name="pin" size={14} />
-          {data.filters.area ?? 'Dhaka'}
-        </span>
-
-        {#each pins as pin (pin.id)}
-          <a href="/listings/{pin.id}" class="map-pin" style="left: {pin.left}%; top: {pin.top}%;">
-            {pin.price}
-          </a>
-        {/each}
-
-        {#if pins.length === 0}
-          <p class="map-empty">No pins for these filters</p>
-        {/if}
+      <div class="map-frame">
+        <MapView listings={data.items} />
       </div>
-      <p class="map-caption">Map preview — MapLibre map coming with the live API</p>
+      <p class="map-caption">Pin locations are approximate for homeowner privacy.</p>
     </aside>
   </div>
 </div>
@@ -442,70 +393,12 @@
     top: 90px;
   }
 
-  .map-panel {
-    position: relative;
+  .map-frame {
     height: 520px;
-    border-radius: var(--radius-card);
     overflow: hidden;
-    background: linear-gradient(160deg, var(--sand) 0%, var(--tint) 100%);
     border: 1px solid var(--border);
+    border-radius: var(--radius-card);
     box-shadow: var(--shadow-sm);
-  }
-
-  .map-lines {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-  }
-
-  .map-lines path {
-    stroke: rgba(255, 255, 255, 0.75);
-    stroke-width: 10;
-    fill: none;
-  }
-
-  .map-label {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: rgba(14, 77, 58, 0.92);
-    color: var(--on-primary);
-    font-size: 12px;
-    font-weight: 600;
-    border-radius: 9999px;
-    padding: 6px 12px;
-  }
-
-  .map-pin {
-    position: absolute;
-    transform: translate(-50%, -50%);
-    background: var(--accent);
-    color: var(--on-accent);
-    font-size: 12px;
-    font-weight: 700;
-    border-radius: 9999px;
-    padding: 6px 12px;
-    box-shadow: var(--shadow-sm);
-    white-space: nowrap;
-    transition: transform 0.15s ease;
-  }
-
-  .map-pin:hover {
-    transform: translate(-50%, -50%) scale(1.08);
-  }
-
-  .map-empty {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--secondary);
-    font-size: 14px;
   }
 
   .map-caption {
@@ -536,7 +429,7 @@
       position: static;
     }
 
-    .map-panel {
+    .map-frame {
       height: 360px;
     }
   }

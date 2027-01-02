@@ -13,7 +13,7 @@ type ConversationContext = Context<{ Variables: AppVariables }>;
 async function participant(c: ConversationContext, next: Next): Promise<void> {
   const store = c.get('store');
   const user = c.get('user')!;
-  const conversation = store.conversationById(c.req.param('id')!);
+  const conversation = await store.conversationById(c.req.param('id')!);
   if (!conversation) throw ApiError.notFound('conversation not found');
   if (conversation.customer_id !== user.id && conversation.owner_id !== user.id) {
     throw ApiError.forbidden('not a participant in this conversation');
@@ -34,13 +34,13 @@ export function conversationRoutes(): Hono<{ Variables: AppVariables }> {
     if (typeof body.listing_id !== 'string') {
       throw ApiError.validation('listing_id is required');
     }
-    const listing = store.listingById(body.listing_id);
+    const listing = await store.listingById(body.listing_id);
     if (!listing) throw ApiError.notFound('listing not found');
     if (listing.owner_id === user.id) {
       throw ApiError.validation('cannot start a conversation on your own listing');
     }
 
-    let conversation = store.conversationByListingCustomer(listing.id, user.id);
+    let conversation = await store.conversationByListingCustomer(listing.id, user.id);
     let status: 200 | 201 = 200;
     if (!conversation) {
       conversation = {
@@ -50,10 +50,10 @@ export function conversationRoutes(): Hono<{ Variables: AppVariables }> {
         owner_id: listing.owner_id,
         created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
       };
-      store.createConversation(conversation);
+      await store.createConversation(conversation);
       status = 201;
     }
-    store.addMessage({
+    await store.addMessage({
       id: crypto.randomUUID(),
       conversation_id: conversation.id,
       sender_id: user.id,
@@ -63,15 +63,15 @@ export function conversationRoutes(): Hono<{ Variables: AppVariables }> {
     return c.json(conversation, status);
   });
 
-  app.get('/conversations', requireAuth, (c) => {
+  app.get('/conversations', requireAuth, async (c) => {
     const store = c.get('store');
     const user = c.get('user')!;
-    return c.json({ items: store.listConversations(user.id) });
+    return c.json({ items: await store.listConversations(user.id) });
   });
 
-  app.get('/conversations/:id/messages', requireAuth, participant, (c) => {
+  app.get('/conversations/:id/messages', requireAuth, participant, async (c) => {
     const store = c.get('store');
-    return c.json({ items: store.listMessages(c.req.param('id')!) });
+    return c.json({ items: await store.listMessages(c.req.param('id')!) });
   });
 
   app.post('/conversations/:id/messages', requireAuth, participant, async (c) => {
@@ -88,7 +88,7 @@ export function conversationRoutes(): Hono<{ Variables: AppVariables }> {
       body: body.body,
       created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
     };
-    store.addMessage(message);
+    await store.addMessage(message);
     return c.json(message, 201);
   });
 

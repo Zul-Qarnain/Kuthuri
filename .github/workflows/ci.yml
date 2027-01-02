@@ -14,7 +14,15 @@ jobs:
       run:
         working-directory: apps/api
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (SHA-256 git)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git
+          git fetch --depth=1 origin ${{ github.sha }}
+          git reset --hard FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -32,7 +40,15 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (SHA-256 git)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git
+          git fetch --depth=1 origin ${{ github.sha }}
+          git reset --hard FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -63,7 +79,15 @@ jobs:
       run:
         working-directory: apps/desktop-gpui
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (SHA-256 git)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git
+          git fetch --depth=1 origin ${{ github.sha }}
+          git reset --hard FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install GPUI Linux dependencies

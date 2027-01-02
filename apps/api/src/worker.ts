@@ -1,11 +1,15 @@
 import { buildApp } from './app.js';
-import type { Env } from './config.js';
+import { assertProductionConfig, type Env } from './config.js';
 
-let app: ReturnType<typeof buildApp> | undefined;
+let appPromise: ReturnType<typeof buildApp> | undefined;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    app ??= buildApp({ env });
+    if (!appPromise) {
+      assertProductionConfig(env);
+      appPromise = buildApp({ env });
+    }
+    const app = await appPromise;
     return app.fetch(request);
   }
 };

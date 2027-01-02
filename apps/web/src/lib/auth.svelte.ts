@@ -5,7 +5,6 @@ const STORAGE_KEY = 'kuthuri.auth';
 
 interface StoredAuth {
   access_token: string;
-  refresh_token: string;
   user: User;
 }
 
@@ -13,27 +12,30 @@ function loadStored(): StoredAuth | null {
   if (!browser) return null;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as StoredAuth) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredAuth & { refresh_token?: unknown };
+    if ('refresh_token' in parsed) {
+      // Remove tokens written by the previous localStorage-based web flow.
+      const stored: StoredAuth = { access_token: parsed.access_token, user: parsed.user };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+      return stored;
+    }
+    return parsed;
   } catch {
     return null;
   }
 }
 
-/**
- * Reactive auth state (Svelte 5 runes). Tokens + user persist in localStorage
- * under 'kuthuri.auth'.
- */
+/** Reactive auth state. Refresh tokens stay in the API's HttpOnly cookie. */
 class AuthState {
   user = $state<User | null>(null);
   accessToken = $state<string | null>(null);
-  refreshToken = $state<string | null>(null);
 
   constructor() {
     const stored = loadStored();
     if (stored) {
       this.user = stored.user;
       this.accessToken = stored.access_token;
-      this.refreshToken = stored.refresh_token;
     }
   }
 
@@ -53,7 +55,6 @@ class AuthState {
     return this.hasRole('homeowner');
   }
 
-  /** Dashboard link for the current user's highest-privilege role */
   get dashboardPath(): string {
     if (this.isAdmin) return '/admin';
     if (this.isHomeowner) return '/owner';
@@ -63,22 +64,24 @@ class AuthState {
   login(auth: StoredAuth): void {
     this.user = auth.user;
     this.accessToken = auth.access_token;
-    this.refreshToken = auth.refresh_token;
+    this.persist();
+  }
+
+  setAccessToken(token: string): void {
+    this.accessToken = token;
     this.persist();
   }
 
   logout(): void {
     this.user = null;
     this.accessToken = null;
-    this.refreshToken = null;
     if (browser) localStorage.removeItem(STORAGE_KEY);
   }
 
   private persist(): void {
-    if (!browser || !this.user || !this.accessToken || !this.refreshToken) return;
+    if (!browser || !this.user || !this.accessToken) return;
     const stored: StoredAuth = {
       access_token: this.accessToken,
-      refresh_token: this.refreshToken,
       user: this.user
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));

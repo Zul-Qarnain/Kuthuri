@@ -22,6 +22,11 @@ const PHOTOS = {
   apartmentBuilding: img('photo-1460317442991-0ec209397118')
 };
 
+/**
+ * Demo coordinates are pre-approximated for privacy. Keep exact seed
+ * coordinates out of the web bundle; real API responses are approximated by
+ * the server with its private location salt.
+ */
 export const SEED_LISTINGS: Listing[] = [
   {
     id: 'seed-1',
@@ -38,8 +43,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Sunlit 3-bedroom flat on a quiet tree-lined lane off Road 9A, a five-minute walk from Dhanmondi Lake. Wide south-facing veranda, teak wardrobes in every bedroom, 24/7 security and a dedicated parking space in the family building.',
     amenities: ['Lift', 'Generator', 'Titas gas', 'Parking', 'Security', 'Veranda'],
     images: [PHOTOS.livingRoom, PHOTOS.bedroom, PHOTOS.kitchen],
-    lat: 23.7489,
-    lng: 90.3738,
+    lat: 23.7506627,
+    lng: 90.3701726,
     status: 'published',
     owner: { id: 'owner-farhana', name: 'Farhana Rahman', verified: true },
     created_at: '2026-12-28T09:30:00Z'
@@ -59,8 +64,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Bright corner residence in Mirpur DOHS with a wide veranda overlooking the internal greenery. Lift, generator backup and Titas gas connection. Close to DOHS schools and the central park.',
     amenities: ['Lift', 'Generator', 'Titas gas', 'Veranda'],
     images: [PHOTOS.livingRoomWhite, PHOTOS.bedroomWarm, PHOTOS.bathroom],
-    lat: 23.8223,
-    lng: 90.3654,
+    lat: 23.8241666,
+    lng: 90.3630575,
     status: 'published',
     owner: { id: 'owner-tanvir', name: 'Tanvir Ahmed', verified: true },
     created_at: '2026-12-24T14:10:00Z'
@@ -80,8 +85,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Ready-to-move-in 3-bedroom flat in Sector 7, Uttara with a dedicated car parking space, full-load generator and 24/7 security. Regularized documents, immediate registration possible.',
     amenities: ['Lift', 'Generator', 'Parking', 'Security'],
     images: [PHOTOS.sofa, PHOTOS.kitchenModern, PHOTOS.interiorLounge],
-    lat: 23.8759,
-    lng: 90.4795,
+    lat: 23.8723424,
+    lng: 90.4804413,
     status: 'published',
     owner: { id: 'owner-nusrat', name: 'Nusrat Jahan', verified: true },
     created_at: '2026-12-20T11:00:00Z'
@@ -101,8 +106,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Large family apartment in Bashundhara R/A block C, minutes from Eastern Mall and the lake road. Cross-ventilation, wide balcony and a well-maintained building with lift and backup generator.',
     amenities: ['Lift', 'Generator', 'Titas gas', 'Security', 'Veranda'],
     images: [PHOTOS.interiorWarm, PHOTOS.bedroom, PHOTOS.kitchen],
-    lat: 23.8153,
-    lng: 90.4266,
+    lat: 23.8178509,
+    lng: 90.4233321,
     status: 'published',
     owner: { id: 'owner-rezaul', name: 'Rezaul Karim', verified: true },
     created_at: '2026-12-18T08:45:00Z'
@@ -122,8 +127,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Premium 4-bedroom apartment on Road 11, Banani with panoramic city views from the living room. Imported fittings, central AC provision, two parking spaces and a secure residents-only lift lobby.',
     amenities: ['Lift', 'Generator', 'Parking', 'Security'],
     images: [PHOTOS.interiorLounge, PHOTOS.bedroomWarm, PHOTOS.bathroom],
-    lat: 23.7937,
-    lng: 90.4066,
+    lat: 23.7907936,
+    lng: 90.4081810,
     status: 'published',
     owner: { id: 'owner-shirin', name: 'Shirin Akter', verified: true },
     created_at: '2026-12-15T16:20:00Z'
@@ -143,8 +148,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Comfortable 2-bedroom flat a short walk from Moon Tower and Japantoli market. Ideal for a small family or couple; generator backup, gas connection and secure staircase access.',
     amenities: ['Generator', 'Titas gas', 'Security'],
     images: [PHOTOS.interiorChair, PHOTOS.bedroom, PHOTOS.kitchenModern],
-    lat: 23.7728,
-    lng: 90.3666,
+    lat: 23.7751754,
+    lng: 90.3650623,
     status: 'published',
     owner: { id: 'owner-mahmudul', name: 'Mahmudul Hassan', verified: true },
     created_at: '2026-12-12T10:15:00Z'
@@ -164,8 +169,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Corner flat with lake views from the master bedroom and a broad west-facing veranda. Newly renovated kitchen with modern tiles, lift access and covered parking for one car.',
     amenities: ['Lift', 'Generator', 'Titas gas', 'Parking', 'Veranda'],
     images: [PHOTOS.livingRoom, PHOTOS.interiorWarm, PHOTOS.bedroomWarm],
-    lat: 23.7555,
-    lng: 90.375,
+    lat: 23.7570198,
+    lng: 90.3718656,
     status: 'published',
     owner: { id: 'owner-farhana', name: 'Farhana Rahman', verified: true },
     created_at: '2026-12-08T13:40:00Z'
@@ -185,8 +190,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Independent 4-bedroom house on a quiet DOHS lane with a usable rooftop terrace, two balconies and a private compound wall. Titas gas, deep tubewell and space for two cars.',
     amenities: ['Generator', 'Titas gas', 'Parking', 'Security', 'Veranda'],
     images: [PHOTOS.houseExterior, PHOTOS.livingRoomWhite, PHOTOS.bedroom],
-    lat: 23.8201,
-    lng: 90.3691,
+    lat: 23.8231583,
+    lng: 90.3684214,
     status: 'published',
     owner: { id: 'owner-tanvir', name: 'Tanvir Ahmed', verified: true },
     created_at: '2026-12-02T09:00:00Z'
@@ -206,8 +211,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Cheerful 2-bedroom apartment facing the Sector 10 park in Uttara. Morning sun in every room, lift, generator and a children’s play area downstairs. Perfect for young families.',
     amenities: ['Lift', 'Generator', 'Titas gas', 'Security'],
     images: [PHOTOS.sofa, PHOTOS.bedroomWarm, PHOTOS.kitchen],
-    lat: 23.8696,
-    lng: 90.4722,
+    lat: 23.8668664,
+    lng: 90.4711256,
     status: 'published',
     owner: { id: 'owner-nusrat', name: 'Nusrat Jahan', verified: true },
     created_at: '2026-11-27T15:30:00Z'
@@ -227,8 +232,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Newly constructed 3-bedroom apartment in Bashundhara block D with modern finishes, a wide balcony and two car parking spaces. Building completed in 2026 with full utility connections.',
     amenities: ['Lift', 'Generator', 'Parking', 'Security', 'Veranda'],
     images: [PHOTOS.houseModern, PHOTOS.interiorLounge, PHOTOS.bathroom],
-    lat: 23.8188,
-    lng: 90.4301,
+    lat: 23.8196398,
+    lng: 90.4338527,
     status: 'pending',
     owner: { id: 'owner-rezaul', name: 'Rezaul Karim', verified: true },
     created_at: '2026-12-30T12:00:00Z'
@@ -248,8 +253,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Efficient studio apartment on Road 5, Banani with a dedicated workspace nook — suited for professionals. Lift, 24/7 security and prepaid meter. Available immediately.',
     amenities: ['Lift', 'Security'],
     images: [PHOTOS.interiorChair, PHOTOS.bedroomWarm],
-    lat: 23.7951,
-    lng: 90.4052,
+    lat: 23.7969885,
+    lng: 90.4018885,
     status: 'pending',
     owner: { id: 'owner-shirin', name: 'Shirin Akter', verified: true },
     created_at: '2026-12-29T17:25:00Z'
@@ -269,8 +274,8 @@ export const SEED_LISTINGS: Listing[] = [
       'Well-maintained 3-bedroom flat minutes from Zakir Hossain Road with recent renovation: new tiles, painted walls and a modular kitchen. Clear title documents, ready for registration.',
     amenities: ['Generator', 'Titas gas', 'Parking'],
     images: [PHOTOS.houseWhite, PHOTOS.kitchenModern, PHOTOS.livingRoomWhite],
-    lat: 23.7689,
-    lng: 90.3712,
+    lat: 23.7664743,
+    lng: 90.3730167,
     status: 'published',
     owner: { id: 'owner-mahmudul', name: 'Mahmudul Hassan', verified: true },
     created_at: '2026-11-20T10:50:00Z'

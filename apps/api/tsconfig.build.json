@@ -7,6 +7,5 @@
     "declaration": false,
     "sourceMap": false
   },
-  "include": ["src"],
-  "exclude": ["src/db"]
+  "include": ["src"]
 }

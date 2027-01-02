@@ -65,11 +65,22 @@ pub fn fetch_listings() -> Result<Vec<Listing>, String> {
     Ok(payload.items)
 }
 
-pub fn load_listings() -> Vec<Listing> {
-    fetch_listings().unwrap_or_else(|_| seed_listings())
+pub fn fetch_listing(id: &str) -> Result<Listing, String> {
+    let base = api_base();
+    let url = format!("{}/api/v1/listings/{id}", base.trim_end_matches('/'));
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(2))
+        .build();
+    let response = agent
+        .get(&url)
+        .call()
+        .map_err(|error| format!("GET {url} failed: {error}"))?;
+    response
+        .into_json()
+        .map_err(|error| format!("Could not decode listing: {error}"))
 }
 
-fn seed_listings() -> Vec<Listing> {
+pub fn demo_listings() -> Vec<Listing> {
     vec![
         Listing {
             id: "20000000-0000-4000-8000-000000000001".into(),

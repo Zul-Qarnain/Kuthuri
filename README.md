@@ -12,7 +12,7 @@ One shared product and API contract across a responsive web app and native deskt
 | --- | --- | --- |
 | Web | TypeScript SvelteKit, Svelte 5 | Vercel or Cloudflare Pages; Node adapter for local/self-hosted use |
 | API | TypeScript + Hono | Cloudflare Workers or Vercel functions; Node locally |
-| Database | PostgreSQL via Neon/Supabase, Drizzle repository and migrations | `DATABASE_URL` selects persistent Postgres on Node/Vercel; seeded in-memory fallback for zero-setup dev/tests |
+| Database | PostgreSQL via Neon/Supabase, Drizzle repository and migrations | `DATABASE_URL` selects persistent Postgres on Node/Vercel and Neon HTTP on Workers; seeded in-memory fallback for zero-setup dev/tests |
 | Media | Cloudflare R2 presigned uploads + local dev disk storage | JPEG/PNG/WebP validation; R2 credentials stay in secret storage |
 | Desktop Win/Linux/macOS | Rust GPUI native UI | Standalone `apps/desktop-gpui` API-backed scaffold; GPUI 0.3 pre-1.0 risk |
 | Android | Rust native evaluation, then Kotlin Jetpack Compose fallback if needed | [Decision matrix and spike gates](apps/android/DECISION.md); no SDK or fake build |
@@ -55,7 +55,7 @@ KUTHURI_DEV_OTP=1 npm run dev
 
 - Listens on **8080** by default. If occupied, use `PORT=8081 npm run dev` and point clients at that port.
 - `KUTHURI_DEV_OTP=1` returns `dev_code` for local sign-in. Never enable it in production.
-- The zero-setup store is seeded in-memory and resets on restart when `DATABASE_URL` is unset. Setting `DATABASE_URL` selects the Drizzle Postgres repository on Node/Vercel; migrations and the idempotent demo seed run on initialization, with `npm run db:migrate` and `npm run db:seed` available explicitly.
+- The zero-setup store is seeded in-memory and resets on restart when `DATABASE_URL` is unset. Setting `DATABASE_URL` selects the Drizzle Postgres repository on Node/Vercel and the Neon HTTP repository on Workers; migrations and the idempotent demo seed run on Node initialization, with `npm run db:migrate` and `npm run db:seed` available explicitly. Run migrations from Node before enabling the Worker database path.
 - Real Postgres integration remains unverified in the current VM (no Docker/`psql`); test your Neon/Supabase/local database before production use. See [`apps/api/README.md`](apps/api/README.md) for configuration, uploads, cookies, and deployment details.
 
 For a compiled Node server:
@@ -76,7 +76,7 @@ npm run dev
 
 - Open **http://localhost:5173**. The dev proxy targets the API on `:8080` by default.
 - For deployed web/native clients, set `PUBLIC_API_URL` to the API origin without `/api/v1`; the web client appends that prefix. `API_URL` is an optional server-only SSR override.
-- Search and listing details use MapLibre GL with keyless OpenStreetMap tiles. The map library is lazy-loaded only on those pages; pins are deterministic approximate locations (300–500 m), and unavailable WebGL/tiles fall back to listing links.
+- Search and listing details use MapLibre GL with the keyless OpenFreeMap `liberty` style and OpenStreetMap/OpenFreeMap attribution. The map library is lazy-loaded only on those pages; pins are deterministic approximate locations (300–500 m), and unavailable WebGL/tiles fall back to listing links.
 
 ### Demo accounts
 
@@ -96,8 +96,16 @@ With `KUTHURI_DEV_OTP=1`, the API returns the OTP code in the response. If the w
 cargo check --manifest-path apps/desktop-gpui/Cargo.toml
 
 # iOS: open apps/ios in Xcode on macOS; see apps/ios/README.md
-# Android: read apps/android/DECISION.md before choosing a spike or fallback
+# Android: read apps/android/README.md and apps/android/DECISION.md before choosing a spike or fallback
 ```
+
+## Phase 3 native progress (payments, notifications, reviews, offers)
+
+| Platform | Status | Notes |
+| --- | --- | --- |
+| **GPUI desktop** | **In-progress** | API client expanded with auth, favorites, messages, payments, notifications, reviews, offers. `cargo check` passes on Linux with Rust toolchain. No window launched without GPU/display. |
+| **Android Slint** | **Spike added** | Minimal Slint prototype with Cargo project, .slint UI files, Rust main, and Android build instructions. Passes build reliability and UI gates; fails on maps, photos, push, and accessibility. |
+| **iOS SwiftUI** | **Expanded** | New screens: FavoritesView, MessagesView, NotificationsView, PaymentsView, ReviewsView, OffersView. All use same design tokens and API client patterns as existing screens. |
 
 ## Tests and checks
 
@@ -144,6 +152,20 @@ All endpoints are under `/api/v1` (health is also mounted at `/health`).
 | POST | `/admin/listings/{id}/approve` | Approve a listing (admin) |
 | POST | `/admin/listings/{id}/reject` | Reject a listing (admin) |
 | GET | `/admin/users` | List users (admin) |
+| POST | `/viewings/{id}/decision` | Accept or decline a viewing request (owner/admin) |
+| POST | `/payments/promotions` | Create a promotion payment (homeowner) |
+| GET | `/payments` | List the current user's payments |
+| POST | `/payments/sslcommerz/ipn` | Verify and apply an SSLCommerz IPN callback |
+| GET | `/admin/payments` | List payments (admin) |
+| GET | `/notifications` | List notifications and unread count |
+| POST | `/notifications/{id}/read`, `/notifications/read-all` | Mark notifications read |
+| POST/DELETE | `/notifications/push-subscriptions` | Save/remove a push subscription |
+| GET/POST | `/listings/{id}/reviews` | List visible reviews or create an eligible review |
+| POST | `/reviews/{id}/response` | Respond to a review (owner/admin) |
+| GET | `/admin/reviews` | List reviews (admin) |
+| PATCH/DELETE | `/admin/reviews/{id}` | Hide/show/delete a review (admin) |
+| POST/GET | `/listings/{id}/offers` | Create/list sale offers |
+| POST | `/offers/{id}/decision` | Accept, decline, counter, or respond to an offer |
 
 Errors use `{ "error": { "code": "...", "message": "..." } }`. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the unchanged cross-platform contract.
 
@@ -167,7 +189,7 @@ Use sentence case and no emoji. Web tokens are in `apps/web/src/app.css`; native
 - [Android decision record](apps/android/DECISION.md)
 - [iOS SwiftUI scaffold](apps/ios/README.md)
 
-Next priorities are verifying the Node/Vercel Postgres repository against a real database, validating the web maps in a browser, running native platform spikes, and deciding whether Workers need a separate persistent repository. Production media delivery, push notifications, and app-store packaging remain later work. Free-tier quotas and the in-memory fallback/Worker storage limitation must be considered before launch.
+Next priorities are verifying the Node/Vercel and Neon HTTP Worker repositories against a real database, validating the web maps and provider integrations in a browser, and running native platform spikes. Production media delivery, live VAPID/FCM delivery, real SSLCommerz/SMS credentials, and app-store packaging remain later work. Free-tier quotas and the in-memory fallback must be considered before launch.
 
 ## License
 

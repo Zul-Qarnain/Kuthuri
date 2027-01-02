@@ -13,6 +13,8 @@
   import Icon from '$lib/components/Icon.svelte';
   import ListingCard from '$lib/components/ListingCard.svelte';
   import MapView from '$lib/components/MapView.svelte';
+  import OffersPanel from '$lib/components/OffersPanel.svelte';
+  import ReviewsPanel from '$lib/components/ReviewsPanel.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -51,11 +53,16 @@
   });
 
   async function submitViewing() {
+    if (!viewDate) {
+      viewingState = 'error';
+      viewingError = 'Choose a preferred date.';
+      return;
+    }
     viewingState = 'submitting';
     viewingError = '';
     try {
       await requestViewing(listing.id, {
-        scheduled_at: viewDate ? new Date(viewDate).toISOString() : undefined,
+        scheduled_at: new Date(viewDate).toISOString(),
         message: viewMessage.trim() || undefined
       });
       viewingState = 'sent';
@@ -217,6 +224,9 @@
           shared when you contact the owner.
         </p>
       </section>
+
+      <OffersPanel {listing} />
+      <ReviewsPanel {listing} />
     </div>
 
     <!-- Right column -->

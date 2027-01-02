@@ -353,6 +353,8 @@ export function seedRecords(): { users: UserRecord[]; listings: ListingRecord[] 
     lat: l.lat,
     lng: l.lng,
     status: l.status,
+    featured: false,
+    promoted_until: null,
     created_at: l.created_at,
     updated_at: l.created_at
   }));

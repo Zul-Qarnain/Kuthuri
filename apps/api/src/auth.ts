@@ -16,6 +16,7 @@ import {
 } from './domain.js';
 import { ApiError } from './errors.js';
 import type { Store, UserRecord } from './store.js';
+import type { AppServices } from './services.js';
 
 export const OTP_TTL_MINUTES = 5;
 export const OTP_MAX_ATTEMPTS = 5;
@@ -27,6 +28,7 @@ export const REFRESH_TOKEN_TTL_DAYS = 30;
 export interface AppVariables {
   store: Store;
   config: Config;
+  services: AppServices;
   user?: UserRecord;
 }
 

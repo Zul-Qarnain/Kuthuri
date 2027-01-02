@@ -11,14 +11,23 @@ import { authRoutes } from './routes/auth.js';
 import { conversationRoutes } from './routes/conversations.js';
 import { favoriteRoutes } from './routes/favorites.js';
 import { listingRoutes } from './routes/listings.js';
+import { notificationRoutes } from './routes/notifications.js';
+import { offerRoutes } from './routes/offers.js';
+import { paymentRoutes } from './routes/payments.js';
+import { reviewRoutes } from './routes/reviews.js';
 import { viewingRoutes } from './routes/viewings.js';
 import { uploadRoutes as defaultUploadRoutes } from './routes/uploads.js';
 import { createStore, type Store } from './store.js';
+import type { AppServices } from './services.js';
+import { resolvePaymentProvider } from './providers/payments.js';
+import { resolvePushSender } from './providers/push.js';
+import { resolveSmsProvider } from './providers/sms.js';
 
 export interface BuildAppOptions {
   env?: Env;
   store?: Store;
   uploadRoutes?: Hono<{ Variables: AppVariables }>;
+  services?: Partial<AppServices>;
 }
 
 function localhostOrigin(origin: string): boolean {
@@ -38,11 +47,17 @@ export async function buildApp(
   const env = options.env ?? (typeof process === 'undefined' ? {} : process.env);
   const config = resolveConfig(env);
   const store = options.store ?? (await createStore({ databaseUrl: config.databaseUrl }));
+  const services: AppServices = {
+    payments: options.services?.payments ?? resolvePaymentProvider(env),
+    push: options.services?.push ?? resolvePushSender(env),
+    sms: options.services?.sms ?? resolveSmsProvider(env)
+  };
   const app = new Hono<{ Variables: AppVariables }>();
 
   app.use('*', async (c, next) => {
     c.set('store', store);
     c.set('config', config);
+    c.set('services', services);
 
     const origin = c.req.header('Origin');
     const production = config.env.NODE_ENV === 'production';
@@ -73,6 +88,10 @@ export async function buildApp(
   api.route('/', favoriteRoutes());
   api.route('/', viewingRoutes());
   api.route('/', conversationRoutes());
+  api.route('/', notificationRoutes());
+  api.route('/', reviewRoutes());
+  api.route('/', offerRoutes());
+  api.route('/', paymentRoutes());
   api.route('/', adminRoutes());
   api.route('/', options.uploadRoutes ?? defaultUploadRoutes());
 

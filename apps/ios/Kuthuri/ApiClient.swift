@@ -73,15 +73,133 @@ final class ApiClient {
         self.session = session
     }
 
-    // MARK: - Endpoints
+    // MARK: - Auth (refresh already provided)
 
-    func health() async throws -> HealthResponse {
-        try await send(.get, path: "/api/v1/health")
+    // MARK: - Listings (already provided: listListings, listing)
+
+    // MARK: - Favorites
+
+    func favorites() async throws -> [Listing] {
+        let response: ListingPage = try await send(.get, path: "/api/v1/favorites", authenticated: true)
+        return response.items
     }
+
+    func addFavorite(listingId: String) async throws {
+        let body: [String: Any] = ["listing_id": listingId]
+        _ = try await send(.post, path: "/api/v1/favorites", json: body, authenticated: true)
+    }
+
+    func removeFavorite(listingId: String) async throws {
+        try await send(.delete, path: "/api/v1/favorites/\(listingId)", authenticated: true)
+    }
+
+    // MARK: - Notifications
+
+    func notifications() async throws -> NotificationPage {
+        try await send(.get, path: "/api/v1/notifications", authenticated: true)
+    }
+
+    func markNotificationRead(notificationId: String) async throws -> Notification {
+        try await send(.post, path: "/api/v1/notifications/\(notificationId)/read", authenticated: true)
+    }
+
+    func markAllNotificationsRead() async throws -> (updated: Int, unreadCount: Int) {
+        let response: [String: Any] = try await send(.post, path: "/api/v1/notifications/read-all", authenticated: true)
+        let updated = response["updated"] as? Int ?? 0
+        let unreadCount = response["unread_count"] as? Int ?? 0
+        return (updated, unreadCount)
+    }
+
+    // MARK: - Conversations & Messages
+
+    func conversations() async throws -> [Conversation] {
+        let response: [Conversation] = try await send(.get, path: "/api/v1/conversations", authenticated: true)
+        return response
+    }
+
+    func startConversation(listingId: String, message: String? = nil) async throws -> Conversation {
+        var body: [String: Any] = ["listing_id": listingId]
+        if let message { body["message"] = message }
+        let response: Conversation = try await send(.post, path: "/api/v1/conversations", json: body, authenticated: true)
+        return response
+    }
+
+    func messages(conversationId: String) async throws -> MessagePage {
+        try await send(.get, path: "/api/v1/conversations/\(conversationId)/messages", authenticated: true)
+    }
+
+    func sendMessage(conversationId: String, body: String) async throws -> Message {
+        let bodyDict: [String: Any] = ["body": body]
+        let response: Message = try await send(.post, path: "/api/v1/conversations/\(conversationId)/messages", json: bodyDict, authenticated: true)
+        return response
+    }
+
+    // MARK: - Payments
+
+    func payments() async throws -> PaymentPage {
+        try await send(.get, path: "/api/v1/payments", authenticated: true)
+    }
+
+    func createPromotionPayment(listingId: String, amountBdt: Int, idempotencyKey: String? = nil) async throws -> (payment: Payment, redirectUrl: String) {
+        var body: [String: Any] = ["listing_id": listingId, "amount_bdt": amountBdt]
+        if let idempotencyKey { body["idempotency_key"] = idempotencyKey }
+        let response: [String: Any] = try await send(.post, path: "/api/v1/payments/promotions", json: body, authenticated: true)
+        let payment: Payment = try JSONDecoder().decode(Payment.self, from: try JSONSerialization.data(withJSONObject: response["payment"] as! [String: Any]))
+        let redirectUrl = response["redirect_url"] as? String ?? ""
+        return (payment, redirectUrl)
+    }
+
+    // MARK: - Reviews
+
+    func reviews(listingId: String) async throws -> ReviewList {
+        try await send(.get, path: "/api/v1/listings/\(listingId)/reviews", authenticated: false)
+    }
+
+    func createReview(listingId: String, rating: Int, comment: String) async throws -> Review {
+        let body: [String: Any] = ["rating": rating, "comment": comment]
+        let response: Review = try await send(.post, path: "/api/v1/listings/\(listingId)/reviews", json: body, authenticated: true)
+        return response
+    }
+
+    // MARK: - Offers
+
+    func offers(listingId: String) async throws -> [Offer] {
+        let response: OfferPage = try await send(.get, path: "/api/v1/listings/\(listingId)/offers", authenticated: true)
+        return response.items
+    }
+
+    func createOffer(listingId: String, amountBdt: Int, message: String? = nil) async throws -> Offer {
+        var body: [String: Any] = ["amount_bdt": amountBdt]
+        if let message { body["message"] = message }
+        let response: Offer = try await send(.post, path: "/api/v1/listings/\(listingId)/offers", json: body, authenticated: true)
+        return response
+    }
+
+    // MARK: - Endpoints
 
     func requestOtp(phone: String) async throws -> OtpRequestResponse {
         let body: [String: Any] = ["phone": phone]
-        return try await send(.post, path: "/api/v1/auth/otp/request", json: body)
+        // Otp request may not be authenticated, handle error shape
+        let url = baseURL.appendingPathComponent("/api/v1/auth/otp/request")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw ApiClientError.invalidResponse
+        }
+
+        if (200..<300).contains(http.statusCode) {
+            return try JSONDecoder().decode(OtpRequestResponse.self, from: data)
+        }
+
+        if let body = try? JSONDecoder().decode(ApiErrorBody.self, from: data) {
+            throw ApiClientError.api(code: body.error.code, message: body.error.message)
+        }
+        throw ApiClientError.api(code: "http_\(http.statusCode)", message: "Request failed with status \(http.statusCode).")
     }
 
     func verifyOtp(phone: String, code: String, name: String? = nil, role: String? = nil) async throws -> OtpVerifyResponse {
@@ -120,7 +238,7 @@ final class ApiClient {
 
     // MARK: - Transport
 
-    private enum Method { case get, post }
+    private enum Method { case get, post, delete }
 
     @discardableResult
     private func send<Response: Decodable>(
@@ -140,7 +258,7 @@ final class ApiClient {
         authenticated: Bool = false
     ) async throws -> Response {
         var request = URLRequest(url: url)
-        request.httpMethod = method == .get ? "GET" : "POST"
+        request.httpMethod = method == .get ? "GET" : (method == .delete ? "DELETE" : "POST")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if authenticated, let token = accessToken {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

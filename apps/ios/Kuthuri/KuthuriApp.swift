@@ -48,6 +48,27 @@ struct RootView: View {
                 .tabItem {
                     Label("Search", systemImage: "magnifyingglass")
                 }
+
+                NavigationStack {
+                    FavoritesView()
+                }
+                .tabItem {
+                    Label("Favorites", systemImage: "heart")
+                }
+
+                NavigationStack {
+                    MessagesView()
+                }
+                .tabItem {
+                    Label("Messages", systemImage: "message")
+                }
+
+                NavigationStack {
+                    NotificationsView()
+                }
+                .tabItem {
+                    Label("Notifications", systemImage: "bell")
+                }
             }
         } else {
             NavigationStack {

@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import { requestOtp, verifyOtp } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
+  import { t } from '$lib/i18n';
   import { imgFallback } from '$lib/image';
   import Icon from '$lib/components/Icon.svelte';
   import Logo from '$lib/components/Logo.svelte';
@@ -142,8 +143,8 @@
       <div class="card auth-card">
         <div class="auth-head">
           <span class="auth-logo"><Logo size={32} /></span>
-          <h2>Welcome to Kuthuri</h2>
-          <p>Sign in with your Bangladeshi mobile number to rent or buy directly.</p>
+          <h2>{$t('auth.welcome')}</h2>
+          <p>{$t('auth.subtitle')}</p>
         </div>
 
         {#if auth.isAuthenticated && auth.user}
@@ -151,8 +152,8 @@
             <p class="muted">You are signed in as</p>
             <p class="signed-in-name">{auth.user.name} · {auth.user.phone}</p>
             <div class="signed-in-actions">
-              <a href={auth.dashboardPath} class="btn btn-primary">Go to dashboard</a>
-              <button type="button" class="btn btn-ghost" onclick={signOut}>Sign out</button>
+              <a href={auth.dashboardPath} class="btn btn-primary">{$t('auth.dashboard')}</a>
+              <button type="button" class="btn btn-ghost" onclick={signOut}>{$t('auth.signout')}</button>
             </div>
           </div>
         {/if}
@@ -166,7 +167,7 @@
             }}
           >
             <div class="field">
-              <label class="label" for="phone">Mobile number</label>
+              <label class="label" for="phone">{$t('auth.mobile')}</label>
               <div class="phone-input">
                 <span class="phone-prefix">+880</span>
                 <input
@@ -181,7 +182,7 @@
             </div>
 
             <div class="field">
-              <label class="label" for="name">Name (optional)</label>
+              <label class="label" for="name">{$t('auth.name')}</label>
               <input
                 id="name"
                 class="input"
@@ -192,17 +193,17 @@
             </div>
 
             <div class="field">
-              <span class="label">I am a</span>
+              <span class="label">{$t('auth.role')}</span>
               <div class="role-toggle" role="group" aria-label="Account type">
                 <button
                   type="button"
                   class={role === 'customer' ? 'active' : ''}
-                  onclick={() => (role = 'customer')}>Renter / buyer</button
+                  onclick={() => (role = 'customer')}>{$t('auth.renter')}</button
                 >
                 <button
                   type="button"
                   class={role === 'homeowner' ? 'active' : ''}
-                  onclick={() => (role = 'homeowner')}>Homeowner</button
+                  onclick={() => (role = 'homeowner')}>{$t('auth.homeowner')}</button
                 >
               </div>
             </div>
@@ -212,12 +213,12 @@
             {/if}
 
             <button type="submit" class="btn btn-accent btn-block" disabled={busy}>
-              {busy ? 'Sending…' : 'Send OTP'}
+              {busy ? $t('auth.sending') : $t('auth.sendOtp')}
               <Icon name="arrow" size={18} />
             </button>
           </form>
 
-          <div class="divider-row"><span>Demo accounts</span></div>
+          <div class="divider-row"><span>{$t('auth.demo')}</span></div>
           <div class="demo-accounts">
             {#each demoAccounts as account (account.phone)}
               <button
@@ -226,7 +227,9 @@
                 onclick={() => fillDemo(account)}
                 title="Fill {account.phone}"
               >
-                <span class="demo-account-label">{account.label}</span>
+                <span class="demo-account-label">
+                  {account.role === 'customer' ? $t('auth.customer') : account.role === 'homeowner' ? $t('auth.homeowner') : 'Admin'}
+                </span>
                 <span class="demo-account-phone">{account.phone}</span>
               </button>
             {/each}
@@ -273,7 +276,7 @@
               onclick={verify}
               disabled={busy}
             >
-              {busy ? 'Verifying…' : 'Verify & sign in'}
+              {busy ? $t('auth.verifying') : $t('auth.verify')}
             </button>
           </div>
         {/if}

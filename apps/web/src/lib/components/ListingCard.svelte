@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ensureFavoritesLoaded, favoriteIds, toggleFavorite } from '$lib/api';
   import { formatPrice } from '$lib/format';
+  import { t } from '$lib/i18n';
   import { imgFallback } from '$lib/image';
   import type { Listing } from '$lib/types';
   import Icon from './Icon.svelte';
@@ -27,13 +28,13 @@
     {#if listing.owner.verified}
       <span class="badge badge-verified verified">
         <Icon name="shield" size={13} />
-        Verified owner
+        {$t('listing.verified')}
       </span>
     {/if}
     <button
       type="button"
       class="heart {saved ? 'saved' : ''}"
-      aria-label={saved ? 'Remove from saved homes' : 'Save home'}
+      aria-label={saved ? 'Remove from saved homes' : $t('listing.save')}
       aria-pressed={saved}
       onclick={toggle}
     >
@@ -44,7 +45,7 @@
   <div class="body">
     <div class="price-row">
       <span class="price">{formatPrice(listing)}</span>
-      <span class="chip kind-chip">{listing.kind === 'rent' ? 'For rent' : 'For sale'}</span>
+      <span class="chip kind-chip">{listing.kind === 'rent' ? $t('listing.forRent') : $t('listing.forSale')}</span>
     </div>
     <h3 class="title">{listing.title}</h3>
     <p class="address">
@@ -59,9 +60,9 @@
       </div>
     {/if}
     <div class="facts">
-      <span><Icon name="bed" size={16} /> {listing.beds} beds</span>
-      <span><Icon name="bath" size={16} /> {listing.baths} baths</span>
-      <span><Icon name="area" size={16} /> {listing.size_sqft.toLocaleString('en-IN')} sqft</span>
+      <span><Icon name="bed" size={16} /> {$t('listing.beds', { count: listing.beds })}</span>
+      <span><Icon name="bath" size={16} /> {$t('listing.baths', { count: listing.baths })}</span>
+      <span><Icon name="area" size={16} /> {$t('listing.sqft', { count: listing.size_sqft.toLocaleString('en-IN') })}</span>
     </div>
   </div>
 </a>

@@ -69,6 +69,12 @@ jobs:
         run: npm run build
         env:
           ADAPTER: cloudflare
+      - name: Install API test runtime
+        run: npm --prefix ../api ci
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Web end-to-end tests
+        run: npm run test:e2e
 
   gpui-desktop:
     name: GPUI desktop (cargo check) — non-blocking

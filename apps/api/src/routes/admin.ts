@@ -10,6 +10,7 @@ import { ApiError } from '../errors.js';
 import { parseStatusFilter } from '../validation.js';
 import { userDto } from './auth.js';
 import { presentListing } from './listing-presenter.js';
+import { emitNotification } from '../notifications.js';
 
 export function adminRoutes(): Hono<{ Variables: AppVariables }> {
   const app = new Hono<{ Variables: AppVariables }>();
@@ -47,6 +48,15 @@ export function adminRoutes(): Hono<{ Variables: AppVariables }> {
         status: target,
         updated_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
       });
+      if (target === 'published' || target === 'rejected') {
+        await emitNotification(store, c.get('services').push, {
+          user_id: listing.owner_id,
+          type: target === 'published' ? 'listing_approved' : 'listing_rejected',
+          title: target === 'published' ? 'Listing approved' : 'Listing rejected',
+          body: `${listing.title} was ${target === 'published' ? 'approved and published' : 'rejected'}.`,
+          link: `/owner/listings/${listing.id}`
+        });
+      }
       return c.json(await presentListing(c, updated!));
     };
 

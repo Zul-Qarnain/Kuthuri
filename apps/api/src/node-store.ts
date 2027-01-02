@@ -1,4 +1,4 @@
-import { createPostgresStore } from './db/postgres-store.js';
+import { createPostgresStore } from './db/node-postgres-store.js';
 import { InMemoryStore, type Store } from './store.js';
 
 /** Node/Vercel store factory with statically traceable Postgres imports. */

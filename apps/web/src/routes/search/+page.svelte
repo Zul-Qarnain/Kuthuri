@@ -4,6 +4,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import ListingCard from '$lib/components/ListingCard.svelte';
   import MapView from '$lib/components/MapView.svelte';
+  import { t } from '$lib/i18n';
   import {
     AREAS,
     PROPERTY_TYPES,
@@ -94,36 +95,36 @@
     onclick={() => (showFilters = !showFilters)}
   >
     <Icon name="filter" size={16} />
-    {showFilters ? 'Hide filters' : 'Show filters'}
+    {showFilters ? 'Hide filters' : $t('search.filters')}
   </button>
 
   <div class="search-layout">
     <aside
       class="filters card {showFilters ? 'open' : ''}"
-      aria-label="Filters"
+      aria-label={$t('search.filters')}
     >
       <div class="filters-head">
-        <h2>Filters</h2>
-        <button type="button" class="reset" onclick={reset}>Reset all</button>
+        <h2>{$t('search.filters')}</h2>
+        <button type="button" class="reset" onclick={reset}>{$t('search.reset')}</button>
       </div>
 
       <div class="filter-group">
-        <h3>Listing type</h3>
+        <h3>{$t('search.type')}</h3>
         <div class="segmented-small">
           <button
             type="button"
             class={data.filters.kind === undefined ? 'active' : ''}
-            onclick={() => setKind(undefined)}>Any</button
+            onclick={() => setKind(undefined)}>{$t('search.any')}</button
           >
           <button
             type="button"
             class={data.filters.kind === 'rent' ? 'active' : ''}
-            onclick={() => setKind('rent')}>Rent</button
+            onclick={() => setKind('rent')}>{$t('nav.rent')}</button
           >
           <button
             type="button"
             class={data.filters.kind === 'sale' ? 'active' : ''}
-            onclick={() => setKind('sale')}>Buy</button
+            onclick={() => setKind('sale')}>{$t('nav.buy')}</button
           >
         </div>
       </div>
@@ -213,7 +214,7 @@
       </div>
     </aside>
 
-    <section class="results" aria-label="Search results">
+    <section class="results" aria-label={$t('search.results')}>
       <div class="results-head">
         <div>
           <h1>{heading}</h1>

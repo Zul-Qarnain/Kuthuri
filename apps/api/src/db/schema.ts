@@ -1,10 +1,10 @@
 /**
  * Drizzle Postgres schema for Neon/Supabase.
  *
- * PostgresStore (src/db/postgres-store.ts) implements the Store contract with
- * this schema and src/db/migrations/0001_init.sql. The zero-setup development
- * fallback remains InMemoryStore (src/store.ts). Timestamps stay RFC3339 text
- * to preserve the wire format.
+ * PostgresStore/NeonStore (src/db/postgres-store.ts and neon-store.ts) implement
+ * the Store contract with this schema and src/db/migrations/0001_init.sql plus
+ * 0002_phase3.sql. The zero-setup development fallback remains InMemoryStore
+ * (src/store.ts). Timestamps stay RFC3339 text to preserve the wire format.
  */
 
 import {
@@ -17,6 +17,7 @@ import {
   primaryKey,
   real,
   text,
+  unique,
   uniqueIndex
 } from 'drizzle-orm/pg-core';
 
@@ -92,6 +93,8 @@ export const listings = pgTable(
     lat: real('lat'),
     lng: real('lng'),
     status: text('status').notNull().default('pending'),
+    featured: boolean('featured').notNull().default(false),
+    promoted_until: text('promoted_until'),
     created_at: text('created_at').notNull(),
     updated_at: text('updated_at').notNull()
   },
@@ -155,6 +158,93 @@ export const conversations = pgTable(
     created_at: text('created_at').notNull()
   },
   (table) => [uniqueIndex('conversations_listing_customer_unique').on(table.listing_id, table.customer_id)]
+);
+
+export const payments = pgTable(
+  'payments',
+  {
+    id: text('id').primaryKey(),
+    user_id: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    listing_id: text('listing_id').notNull().references(() => listings.id, { onDelete: 'cascade' }),
+    purpose: text('purpose').notNull().default('promotion'),
+    amount_bdt: bigint('amount_bdt', { mode: 'number' }).notNull(),
+    currency: text('currency').notNull().default('BDT'),
+    status: text('status').notNull().default('pending'),
+    tran_id: text('tran_id').notNull().unique(),
+    gateway_session_id: text('gateway_session_id'),
+    gateway_transaction_id: text('gateway_transaction_id'),
+    idempotency_key: text('idempotency_key').notNull().unique(),
+    metadata_json: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+    created_at: text('created_at').notNull(),
+    updated_at: text('updated_at').notNull(),
+    paid_at: text('paid_at')
+  },
+  (table) => [index('idx_payments_user').on(table.user_id), index('idx_payments_status').on(table.status)]
+);
+
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    user_id: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    type: text('type').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    link: text('link'),
+    read_at: text('read_at'),
+    created_at: text('created_at').notNull()
+  },
+  (table) => [index('idx_notifications_user').on(table.user_id)]
+);
+
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: text('id').primaryKey(),
+    user_id: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    created_at: text('created_at').notNull()
+  },
+  (table) => [unique('push_subscriptions_user_endpoint_unique').on(table.user_id, table.endpoint)]
+);
+
+export const reviews = pgTable(
+  'reviews',
+  {
+    id: text('id').primaryKey(),
+    listing_id: text('listing_id').notNull().references(() => listings.id, { onDelete: 'cascade' }),
+    customer_id: text('customer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    rating: integer('rating').notNull(),
+    comment: text('comment').notNull().default(''),
+    response: text('response'),
+    response_at: text('response_at'),
+    hidden: boolean('hidden').notNull().default(false),
+    created_at: text('created_at').notNull(),
+    updated_at: text('updated_at').notNull()
+  },
+  (table) => [
+    unique('reviews_listing_customer_unique').on(table.listing_id, table.customer_id),
+    index('idx_reviews_listing').on(table.listing_id)
+  ]
+);
+
+export const offers = pgTable(
+  'offers',
+  {
+    id: text('id').primaryKey(),
+    listing_id: text('listing_id').notNull().references(() => listings.id, { onDelete: 'cascade' }),
+    customer_id: text('customer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    amount_bdt: bigint('amount_bdt', { mode: 'number' }).notNull(),
+    message: text('message'),
+    status: text('status').notNull().default('pending'),
+    counter_amount_bdt: bigint('counter_amount_bdt', { mode: 'number' }),
+    created_at: text('created_at').notNull(),
+    updated_at: text('updated_at').notNull(),
+    decided_at: text('decided_at')
+  },
+  (table) => [index('idx_offers_listing').on(table.listing_id), index('idx_offers_customer').on(table.customer_id)]
 );
 
 export const messages = pgTable(

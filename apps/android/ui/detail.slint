@@ -1,0 +1,94 @@
+import { ListView, Button, Text, Rectangle, Image } from 'std-widgets.slint';
+
+export component DetailScreen inherits Window {
+    height: 800px;
+    width: 480px;
+    background: #F7F1E5;
+    
+    in property <Listing> listing: Listing { id: "", title: "", kind: "", property_type: "", price_bdt: 0, area: "", beds: 0, baths: 0, lat: 0, lng: 0, status: "", images: [] };
+    
+    Rectangle {
+        height: 220px;
+        width: 100%;
+        background: #0E4D3A;
+        
+        Text {
+            text: self.listing.title;
+            font-size: 20px;
+            color: #FFFFFF;
+            x: 16px;
+            y: 60px;
+        }
+        
+        Text {
+            text: "BDT " + string(self.listing.price_bdt);
+            font-size: 28px;
+            color: #E9A13B;
+            x: 16px;
+            y: 100px;
+        }
+        
+        Text {
+            text: self.listing.area + " | " + string(self.listing.beds) + " bed | " + string(self.listing.baths) + " bath";
+            font-size: 14px;
+            color: #F7F1E5;
+            x: 16px;
+            y: 140px;
+        }
+    }
+    
+    Rectangle {
+        height: 40px;
+        width: 100%;
+        y: 220px;
+        background: #FFFFFF;
+        border-bottom: 1px solid #E4DACA;
+        
+        Text {
+            text: "Details";
+            font-size: 16px;
+            color: #17251F;
+            x: 16px;
+            vertical-alignment: center;
+        }
+    }
+    
+    Rectangle {
+        y: 260px;
+        height: parent.height - 260px;
+        width: 100%;
+        background: #FFFFFF;
+        
+        Text {
+            text: self.listing.status;
+            font-size: 14px;
+            color: #5C6B62;
+            x: 16px;
+            y: 16px;
+        }
+        
+        Text {
+            text: "Owner: " + self.listing.owner_name;
+            font-size: 14px;
+            color: #5C6B62;
+            x: 16px;
+            y: 40px;
+        }
+    }
+}
+
+struct Listing {
+    id: string,
+    title: string,
+    kind: string,
+    property_type: string,
+    price_bdt: int,
+    area: string,
+    beds: int,
+    baths: int,
+    lat: float,
+    lng: float,
+    status: string,
+    images: [string],
+    owner_name: string
+}

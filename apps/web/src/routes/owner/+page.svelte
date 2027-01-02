@@ -1,16 +1,20 @@
 <script lang="ts">
-  import { getConversations, getMyListings, getViewings } from '$lib/api';
+  import { getConversations, getMyListings, getPayments, getViewings } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
   import { formatDateTime, formatPrice } from '$lib/format';
+  import { t } from '$lib/i18n';
   import { imgFallback } from '$lib/image';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
+  import PaymentList from '$lib/components/PaymentList.svelte';
+  import PromotionPanel from '$lib/components/PromotionPanel.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
   import StatCard from '$lib/components/StatCard.svelte';
-  import type { Conversation, Listing, Viewing } from '$lib/types';
+  import type { Conversation, Listing, Payment, Viewing } from '$lib/types';
 
   let myListings = $state<Listing[]>([]);
   let viewings = $state<Viewing[]>([]);
   let conversations = $state<Conversation[]>([]);
+  let payments = $state<Payment[]>([]);
   let loading = $state(true);
   let error = $state('');
 
@@ -20,6 +24,7 @@
     { label: 'Overview', href: '/owner', icon: 'home' },
     { label: 'My listings', href: '/owner#listings', icon: 'building' },
     { label: 'Add listing', href: '/owner/new', icon: 'plus' },
+    { label: 'Payments', href: '/owner#payments', icon: 'credit-card' },
     { label: 'Viewings', href: '/owner#viewings', icon: 'calendar' },
     { label: 'Messages', href: '/messages', icon: 'message' }
   ];
@@ -34,19 +39,25 @@
     loading = true;
     error = '';
     try {
-      const [listings, views, convs] = await Promise.all([
+      const [listings, views, convs, paymentItems] = await Promise.all([
         getMyListings(),
         getViewings(),
-        getConversations()
+        getConversations(),
+        getPayments()
       ]);
       myListings = listings;
       viewings = views;
       conversations = convs;
+      payments = paymentItems;
     } catch (err) {
       error = err instanceof Error ? err.message : 'Could not load the owner dashboard.';
     } finally {
       loading = false;
     }
+  }
+
+  async function reloadPayments() {
+    payments = await getPayments();
   }
 
   const activeCount = $derived(myListings.filter((l) => l.status === 'published').length);
@@ -66,17 +77,17 @@
 
 <div class="container page">
   <div class="owner-layout">
-    <Sidebar title="Homeowner portal" items={navItems} />
+    <Sidebar title={$t('dashboard.ownerPortal')} items={navItems} />
 
     <div class="owner-main">
       <header class="owner-head">
         <div>
           <p class="owner-kicker">Dhaka homeowner dashboard</p>
-          <h1>Welcome back, {firstName}</h1>
+          <h1>{$t('dashboard.welcome', { name: firstName })}</h1>
         </div>
         <a href="/owner/new" class="btn btn-accent">
           <Icon name="plus" size={18} />
-          Add a listing
+          {$t('dashboard.add')}
         </a>
       </header>
 
@@ -124,10 +135,12 @@
           />
         </section>
 
+        <PromotionPanel listings={myListings} oncreated={() => void reloadPayments()} />
+
         <section id="listings" class="section" aria-label="My listings">
           <div class="section-head">
             <div>
-              <h2>My listings</h2>
+              <h2>{$t('dashboard.myListings')}</h2>
               <p>Your Dhaka properties and their review status.</p>
             </div>
             <a class="link-arrow" href="/owner/new">
@@ -166,6 +179,10 @@
             </div>
           {/if}
         </section>
+
+        <div id="payments">
+          <PaymentList {payments} />
+        </div>
 
         <section id="viewings" class="section" aria-label="Incoming viewings">
           <div class="section-head">

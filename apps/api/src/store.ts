@@ -3,6 +3,7 @@
  * handlers; `InMemoryStore` is the zero-setup dev implementation (seeded
  * identically to the Rust seed). `PostgresStore` implements the same interface
  * when DATABASE_URL is configured — see src/db/schema.ts and README "Storage".
+ * Workers use the Neon HTTP implementation through worker-store.ts.
  *
  * Records use snake_case field names so they serialize to the exact Rust
  * DTO wire format without mapping code.
@@ -64,6 +65,8 @@ export interface ListingRecord {
   lat: number | null;
   lng: number | null;
   status: ListingStatus;
+  featured?: boolean;
+  promoted_until?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -123,6 +126,85 @@ export interface MessageRecord {
   created_at: string;
 }
 
+export type PaymentStatus =
+  | 'pending'
+  | 'processing'
+  | 'paid'
+  | 'failed'
+  | 'cancelled'
+  | 'refunded';
+
+export interface PaymentRecord {
+  id: string;
+  user_id: string;
+  listing_id: string;
+  purpose: 'promotion';
+  amount_bdt: number;
+  currency: 'BDT';
+  status: PaymentStatus;
+  tran_id: string;
+  gateway_session_id: string | null;
+  gateway_transaction_id: string | null;
+  idempotency_key: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  paid_at: string | null;
+}
+
+export interface NotificationRecord {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface PushSubscriptionRecord {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
+}
+
+export interface ReviewRecord {
+  id: string;
+  listing_id: string;
+  customer_id: string;
+  rating: number;
+  comment: string;
+  response: string | null;
+  response_at: string | null;
+  hidden: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type OfferStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'countered'
+  | 'withdrawn';
+
+export interface OfferRecord {
+  id: string;
+  listing_id: string;
+  customer_id: string;
+  amount_bdt: number;
+  message: string | null;
+  status: OfferStatus;
+  counter_amount_bdt: number | null;
+  created_at: string;
+  updated_at: string;
+  decided_at: string | null;
+}
+
 // ---------------------------------------------------------------------------
 // Store contract
 // ---------------------------------------------------------------------------
@@ -174,6 +256,40 @@ export interface Store {
   countConversations(): StoreResult<number>;
   addMessage(rec: MessageRecord): StoreResult<void>;
   listMessages(conversationId: string): StoreResult<MessageRecord[]>;
+  // viewings & decisions
+  viewingById(id: string): StoreResult<ViewingRecord | undefined>;
+  updateViewing(id: string, patch: Partial<ViewingRecord>): StoreResult<ViewingRecord | undefined>;
+  // payments
+  paymentById(id: string): StoreResult<PaymentRecord | undefined>;
+  paymentByTranId(tranId: string): StoreResult<PaymentRecord | undefined>;
+  paymentByIdempotencyKey(key: string): StoreResult<PaymentRecord | undefined>;
+  createPayment(rec: PaymentRecord): StoreResult<void>;
+  updatePayment(id: string, patch: Partial<PaymentRecord>): StoreResult<PaymentRecord | undefined>;
+  listPayments(userId: string): StoreResult<PaymentRecord[]>;
+  listAllPayments(): StoreResult<PaymentRecord[]>;
+  // notifications & push subscriptions
+  createNotification(rec: NotificationRecord): StoreResult<void>;
+  listNotifications(userId: string): StoreResult<NotificationRecord[]>;
+  markNotificationRead(id: string, userId: string, at: string): StoreResult<NotificationRecord | undefined>;
+  markAllNotificationsRead(userId: string, at: string): StoreResult<number>;
+  countUnreadNotifications(userId: string): StoreResult<number>;
+  savePushSubscription(rec: PushSubscriptionRecord): StoreResult<void>;
+  deletePushSubscription(userId: string, endpoint: string): StoreResult<void>;
+  listPushSubscriptions(userId?: string): StoreResult<PushSubscriptionRecord[]>;
+  // reviews & offers
+  reviewById(id: string): StoreResult<ReviewRecord | undefined>;
+  reviewByListingCustomer(listingId: string, customerId: string): StoreResult<ReviewRecord | undefined>;
+  createReview(rec: ReviewRecord): StoreResult<void>;
+  updateReview(id: string, patch: Partial<ReviewRecord>): StoreResult<ReviewRecord | undefined>;
+  deleteReview(id: string): StoreResult<void>;
+  listReviews(listingId: string, includeHidden?: boolean): StoreResult<ReviewRecord[]>;
+  listAllReviews(): StoreResult<ReviewRecord[]>;
+  offerById(id: string): StoreResult<OfferRecord | undefined>;
+  offerByListingCustomer(listingId: string, customerId: string): StoreResult<OfferRecord | undefined>;
+  createOffer(rec: OfferRecord): StoreResult<void>;
+  updateOffer(id: string, patch: Partial<OfferRecord>): StoreResult<OfferRecord | undefined>;
+  listOffersForListing(listingId: string): StoreResult<OfferRecord[]>;
+  listOffersForUser(userId: string): StoreResult<OfferRecord[]>;
 }
 
 // ---------------------------------------------------------------------------
@@ -194,6 +310,11 @@ export class InMemoryStore implements Store {
   private viewings: ViewingRecord[] = [];
   private conversations: ConversationRecord[] = [];
   private messages: MessageRecord[] = [];
+  private payments: PaymentRecord[] = [];
+  private notifications: NotificationRecord[] = [];
+  private pushSubscriptions: PushSubscriptionRecord[] = [];
+  private reviews: ReviewRecord[] = [];
+  private offers: OfferRecord[] = [];
 
   constructor(seed = true) {
     if (seed) {
@@ -353,6 +474,9 @@ export class InMemoryStore implements Store {
       .map((c) => c.id);
     this.conversations = this.conversations.filter((c) => c.listing_id !== id);
     this.messages = this.messages.filter((m) => !conversationIds.includes(m.conversation_id));
+    this.payments = this.payments.filter((payment) => payment.listing_id !== id);
+    this.reviews = this.reviews.filter((review) => review.listing_id !== id);
+    this.offers = this.offers.filter((offer) => offer.listing_id !== id);
   }
 
   listByOwner(ownerId: string): ListingRecord[] {
@@ -511,6 +635,182 @@ export class InMemoryStore implements Store {
       .filter((m) => m.conversation_id === conversationId)
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
   }
+
+  viewingById(id: string): ViewingRecord | undefined {
+    return this.viewings.find((viewing) => viewing.id === id);
+  }
+
+  updateViewing(id: string, patch: Partial<ViewingRecord>): ViewingRecord | undefined {
+    const viewing = this.viewingById(id);
+    if (!viewing) return undefined;
+    Object.assign(viewing, patch);
+    return viewing;
+  }
+
+  paymentById(id: string): PaymentRecord | undefined {
+    return this.payments.find((payment) => payment.id === id);
+  }
+
+  paymentByTranId(tranId: string): PaymentRecord | undefined {
+    return this.payments.find((payment) => payment.tran_id === tranId);
+  }
+
+  paymentByIdempotencyKey(key: string): PaymentRecord | undefined {
+    return this.payments.find((payment) => payment.idempotency_key === key);
+  }
+
+  createPayment(record: PaymentRecord): void {
+    this.payments.push(record);
+  }
+
+  updatePayment(id: string, patch: Partial<PaymentRecord>): PaymentRecord | undefined {
+    const payment = this.paymentById(id);
+    if (!payment) return undefined;
+    Object.assign(payment, patch);
+    return payment;
+  }
+
+  listPayments(userId: string): PaymentRecord[] {
+    return this.payments
+      .filter((payment) => payment.user_id === userId)
+      .sort(byCreatedAtDesc);
+  }
+
+  listAllPayments(): PaymentRecord[] {
+    return [...this.payments].sort(byCreatedAtDesc);
+  }
+
+  createNotification(record: NotificationRecord): void {
+    this.notifications.push(record);
+  }
+
+  listNotifications(userId: string): NotificationRecord[] {
+    return this.notifications
+      .filter((notification) => notification.user_id === userId)
+      .sort(byCreatedAtDesc);
+  }
+
+  markNotificationRead(id: string, userId: string, at: string): NotificationRecord | undefined {
+    const notification = this.notifications.find(
+      (item) => item.id === id && item.user_id === userId
+    );
+    if (!notification) return undefined;
+    notification.read_at ??= at;
+    return notification;
+  }
+
+  markAllNotificationsRead(userId: string, at: string): number {
+    let count = 0;
+    for (const notification of this.notifications) {
+      if (notification.user_id === userId && notification.read_at === null) {
+        notification.read_at = at;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  countUnreadNotifications(userId: string): number {
+    return this.notifications.filter(
+      (notification) => notification.user_id === userId && notification.read_at === null
+    ).length;
+  }
+
+  savePushSubscription(record: PushSubscriptionRecord): void {
+    const existing = this.pushSubscriptions.find(
+      (subscription) =>
+        subscription.user_id === record.user_id && subscription.endpoint === record.endpoint
+    );
+    if (existing) {
+      existing.p256dh = record.p256dh;
+      existing.auth = record.auth;
+      return;
+    }
+    this.pushSubscriptions.push(record);
+  }
+
+  deletePushSubscription(userId: string, endpoint: string): void {
+    this.pushSubscriptions = this.pushSubscriptions.filter(
+      (subscription) =>
+        !(subscription.user_id === userId && subscription.endpoint === endpoint)
+    );
+  }
+
+  listPushSubscriptions(userId?: string): PushSubscriptionRecord[] {
+    return this.pushSubscriptions.filter(
+      (subscription) => userId === undefined || subscription.user_id === userId
+    );
+  }
+
+  reviewById(id: string): ReviewRecord | undefined {
+    return this.reviews.find((review) => review.id === id);
+  }
+
+  reviewByListingCustomer(listingId: string, customerId: string): ReviewRecord | undefined {
+    return this.reviews.find(
+      (review) => review.listing_id === listingId && review.customer_id === customerId
+    );
+  }
+
+  createReview(record: ReviewRecord): void {
+    this.reviews.push(record);
+  }
+
+  updateReview(id: string, patch: Partial<ReviewRecord>): ReviewRecord | undefined {
+    const review = this.reviewById(id);
+    if (!review) return undefined;
+    Object.assign(review, patch);
+    return review;
+  }
+
+  deleteReview(id: string): void {
+    this.reviews = this.reviews.filter((review) => review.id !== id);
+  }
+
+  listReviews(listingId: string, includeHidden = false): ReviewRecord[] {
+    return this.reviews
+      .filter((review) => review.listing_id === listingId && (includeHidden || !review.hidden))
+      .sort(byCreatedAtDesc);
+  }
+
+  listAllReviews(): ReviewRecord[] {
+    return [...this.reviews].sort(byCreatedAtDesc);
+  }
+
+  offerById(id: string): OfferRecord | undefined {
+    return this.offers.find((offer) => offer.id === id);
+  }
+
+  offerByListingCustomer(listingId: string, customerId: string): OfferRecord | undefined {
+    return this.offers.find(
+      (offer) => offer.listing_id === listingId && offer.customer_id === customerId
+    );
+  }
+
+  createOffer(record: OfferRecord): void {
+    this.offers.push(record);
+  }
+
+  updateOffer(id: string, patch: Partial<OfferRecord>): OfferRecord | undefined {
+    const offer = this.offerById(id);
+    if (!offer) return undefined;
+    Object.assign(offer, patch);
+    return offer;
+  }
+
+  listOffersForListing(listingId: string): OfferRecord[] {
+    return this.offers.filter((offer) => offer.listing_id === listingId).sort(byCreatedAtDesc);
+  }
+
+  listOffersForUser(userId: string): OfferRecord[] {
+    return this.offers
+      .filter(
+        (offer) =>
+          offer.customer_id === userId ||
+          this.listings.get(offer.listing_id)?.owner_id === userId
+      )
+      .sort(byCreatedAtDesc);
+  }
 }
 
 /** Select persistent Postgres only when DATABASE_URL is explicitly configured. */
@@ -518,8 +818,8 @@ export async function createStore(options: { databaseUrl?: string } = {}): Promi
   if (options.databaseUrl) {
     // Keep node:pg and its Node builtins out of the Cloudflare Worker bundle.
     // The specifier is intentionally runtime-loaded; Node/tsx resolve it normally.
-    const postgresModulePath = './db/postgres-store.js';
-    const postgresModule = (await import(/* @vite-ignore */ postgresModulePath)) as typeof import('./db/postgres-store.js');
+    const postgresModulePath = './db/node-postgres-store.js';
+    const postgresModule = (await import(/* @vite-ignore */ postgresModulePath)) as typeof import('./db/node-postgres-store.js');
     return postgresModule.createPostgresStore(options.databaseUrl);
   }
   return new InMemoryStore(true);

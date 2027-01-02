@@ -4,19 +4,23 @@
     getAdminListings,
     getAdminStats,
     getAdminUsers,
+    getPayments,
     rejectListing
   } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
   import { formatPrice } from '$lib/format';
+  import { t } from '$lib/i18n';
   import { imgFallback } from '$lib/image';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
+  import PaymentList from '$lib/components/PaymentList.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
   import StatCard from '$lib/components/StatCard.svelte';
-  import type { AdminStats, Listing, User } from '$lib/types';
+  import type { AdminStats, Listing, Payment, User } from '$lib/types';
 
   let stats = $state<AdminStats | null>(null);
   let queue = $state<Listing[]>([]);
   let users = $state<User[]>([]);
+  let payments = $state<Payment[]>([]);
   let loading = $state(true);
   let error = $state('');
   let actionError = $state('');
@@ -25,6 +29,7 @@
   const navItems: { label: string; href: string; icon: IconName }[] = [
     { label: 'Overview', href: '/admin', icon: 'home' },
     { label: 'Moderation queue', href: '/admin#queue', icon: 'shield' },
+    { label: 'Payments', href: '/admin#payments', icon: 'credit-card' },
     { label: 'Users', href: '/admin#users', icon: 'user' }
   ];
 
@@ -38,14 +43,16 @@
     loading = true;
     error = '';
     try {
-      const [s, pending, u] = await Promise.all([
+      const [s, pending, u, paymentItems] = await Promise.all([
         getAdminStats(),
         getAdminListings('pending'),
-        getAdminUsers()
+        getAdminUsers(),
+        getPayments(true)
       ]);
       stats = s;
       queue = pending;
       users = u;
+      payments = paymentItems;
     } catch (err) {
       error = err instanceof Error ? err.message : 'Could not load the admin console.';
     } finally {
@@ -87,7 +94,7 @@
       <header class="admin-head">
         <div>
           <p class="admin-kicker">Platform overview</p>
-          <h1>Admin console</h1>
+          <h1>{$t('dashboard.adminConsole')}</h1>
         </div>
       </header>
 
@@ -199,6 +206,10 @@
             </div>
           {/if}
         </section>
+
+        <div id="payments">
+          <PaymentList {payments} title="All payments" />
+        </div>
 
         <section id="users" class="section" aria-label="Users">
           <div class="section-head">

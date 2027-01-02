@@ -3,6 +3,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import ListingCard from '$lib/components/ListingCard.svelte';
   import { imgFallback } from '$lib/image';
+  import { t } from '$lib/i18n';
   import { AREAS, type ListingKind } from '$lib/types';
   import type { PageProps } from './$types';
 
@@ -92,13 +93,10 @@
       <div class="hero-copy">
         <span class="hero-badge">
           <Icon name="shield" size={16} />
-          Verified homeowners across Dhaka
+          {$t('hero.badge')}
         </span>
-        <h1>Find a home that feels like yours</h1>
-        <p class="hero-sub">
-          Browse sunlit apartments directly from NID-verified owners in Dhanmondi, Banani, Uttara,
-          and beyond with zero hidden broker fees.
-        </p>
+        <h1>{$t('hero.title')}</h1>
+        <p class="hero-sub">{$t('hero.subtitle')}</p>
 
         <div class="segmented" role="group" aria-label="Listing type">
           <button
@@ -106,14 +104,14 @@
             class={kind === 'rent' ? 'active' : ''}
             onclick={() => ((kind = 'rent'), (budget = ''))}
           >
-            Rent
+            {$t('hero.rent')}
           </button>
           <button
             type="button"
             class={kind === 'sale' ? 'active' : ''}
             onclick={() => ((kind = 'sale'), (budget = ''))}
           >
-            Buy
+            {$t('hero.buy')}
           </button>
         </div>
       </div>
@@ -131,7 +129,7 @@
           <span class="trust-pill-icon"><Icon name="home" size={20} /></span>
           <div>
             <p class="trust-pill-label">Direct owner listings</p>
-            <p class="trust-pill-value">{data.total} homes listed</p>
+            <p class="trust-pill-value">{$t('hero.homes', { count: data.total })}</p>
           </div>
         </div>
       </div>
@@ -143,9 +141,9 @@
     <div class="search-field">
       <Icon name="pin" size={22} />
       <div class="search-field-text">
-        <label class="label" for="hero-area">Area</label>
+        <label class="label" for="hero-area">{$t('hero.area')}</label>
         <select id="hero-area" class="select bare" bind:value={area}>
-          <option value="">Any area</option>
+          <option value="">{$t('hero.anyArea')}</option>
           {#each AREAS as a (a)}
             <option value={a}>{a}</option>
           {/each}
@@ -155,7 +153,7 @@
     <div class="search-field">
       <Icon name="star" size={22} />
       <div class="search-field-text">
-        <label class="label" for="hero-budget">Budget</label>
+        <label class="label" for="hero-budget">{$t('hero.budget')}</label>
         <select id="hero-budget" class="select bare" bind:value={budget}>
           {#each budgets as b (b.label)}
             <option value={b.value}>{b.label}</option>
@@ -166,9 +164,9 @@
     <div class="search-field">
       <Icon name="bed" size={22} />
       <div class="search-field-text">
-        <label class="label" for="hero-beds">Bedrooms</label>
+        <label class="label" for="hero-beds">{$t('hero.bedrooms')}</label>
         <select id="hero-beds" class="select bare" bind:value={beds}>
-          <option value="">Any</option>
+          <option value="">{$t('hero.any')}</option>
           <option value="1">1+ bed</option>
           <option value="2">2+ beds</option>
           <option value="3">3+ beds</option>
@@ -178,7 +176,7 @@
     </div>
     <button type="submit" class="btn btn-accent search-btn">
       <Icon name="search" size={18} />
-      Search
+      {$t('hero.search')}
     </button>
   </form>
 

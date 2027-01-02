@@ -66,6 +66,8 @@ export function listingRoutes(): Hono<{ Variables: AppVariables }> {
       lat: data.lat,
       lng: data.lng,
       status: 'pending',
+      featured: false,
+      promoted_until: null,
       created_at: now,
       updated_at: now
     };

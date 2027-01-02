@@ -3,8 +3,10 @@
   import { demoMode, logout } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
   import { initials } from '$lib/format';
+  import { locale, setLocale, t } from '$lib/i18n';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
+  import NotificationBell from './NotificationBell.svelte';
 
   const path = $derived(page.url.pathname);
   const kind = $derived(page.url.searchParams.get('kind'));
@@ -21,38 +23,48 @@
     </a>
 
     <nav class="main-nav" aria-label="Main">
-      <a href="/search?kind=rent" class={path === '/search' && kind === 'rent' ? 'active' : ''}>Rent</a>
-      <a href="/search?kind=sale" class={path === '/search' && kind === 'sale' ? 'active' : ''}>Buy</a>
-      <a href="/#areas">Areas</a>
-      <a href="/#how-it-works">How it works</a>
+      <a href="/search?kind=rent" class={path === '/search' && kind === 'rent' ? 'active' : ''}>{$t('nav.rent')}</a>
+      <a href="/search?kind=sale" class={path === '/search' && kind === 'sale' ? 'active' : ''}>{$t('nav.buy')}</a>
+      <a href="/#areas">{$t('nav.areas')}</a>
+      <a href="/#how-it-works">{$t('nav.how')}</a>
     </nav>
 
     <div class="header-actions">
       {#if $demoMode}
-        <span class="demo-pill">Demo data</span>
+        <span class="demo-pill">{$t('nav.demo')}</span>
       {/if}
 
+      <button
+        type="button"
+        class="language-btn"
+        aria-label={$t('nav.language')}
+        onclick={() => setLocale($locale === 'en' ? 'bn' : 'en')}
+      >
+        {$locale === 'en' ? 'বাংলা' : 'English'}
+      </button>
+
       {#if auth.isAuthenticated && auth.user}
+        <NotificationBell />
         <a href={auth.dashboardPath} class="user-chip">
           <span class="avatar">{initials(auth.user.name)}</span>
           <span class="user-name">{auth.user.name}</span>
         </a>
         {#if auth.isHomeowner}
-          <a href="/owner" class="role-link {path.startsWith('/owner') ? 'active' : ''}">Owner</a>
+          <a href="/owner" class="role-link {path.startsWith('/owner') ? 'active' : ''}">{$t('nav.owner')}</a>
         {/if}
         {#if auth.isAdmin}
-          <a href="/admin" class="role-link {path.startsWith('/admin') ? 'active' : ''}">Admin</a>
+          <a href="/admin" class="role-link {path.startsWith('/admin') ? 'active' : ''}">{$t('nav.admin')}</a>
         {/if}
-        <button type="button" class="icon-btn" title="Sign out" aria-label="Sign out" onclick={signOut}>
+        <button type="button" class="icon-btn" title={$t('nav.signout')} aria-label={$t('nav.signout')} onclick={signOut}>
           <Icon name="logout" size={18} />
         </button>
       {:else}
-        <a href="/login" class="signin">Sign in</a>
+        <a href="/login" class="signin">{$t('nav.signin')}</a>
       {/if}
 
       <a href="/owner/new" class="btn btn-primary btn-sm list-btn">
-        <span class="cta-full">List your home</span>
-        <span class="cta-short">List home</span>
+        <span class="cta-full">{$t('nav.list')}</span>
+        <span class="cta-short">{$t('nav.listShort')}</span>
       </a>
     </div>
   </div>
@@ -172,6 +184,26 @@
     color: var(--primary);
   }
 
+  .language-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 5px 9px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--primary);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .language-btn:hover {
+    background: var(--tint);
+    border-color: var(--primary);
+  }
+
   .list-btn {
     white-space: nowrap;
     flex-shrink: 0;
@@ -189,8 +221,10 @@
 
   @media (max-width: 640px) {
     .user-name,
+    .user-chip,
     .role-link,
-    .demo-pill {
+    .demo-pill,
+    .header-actions > .icon-btn {
       display: none;
     }
 

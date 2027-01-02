@@ -6,12 +6,14 @@ import {
   eq,
   gte,
   ilike,
+  inArray,
   isNull,
   lte,
   or,
   type SQL
 } from 'drizzle-orm';
-import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { NeonHttpDatabase } from 'drizzle-orm/neon-http';
 import type { Pool } from 'pg';
 import {
   haversineKm,
@@ -29,19 +31,38 @@ import type {
   ListingDto,
   ListingRecord,
   MessageRecord,
+  NotificationRecord,
+  OfferRecord,
   OtpRecord,
+  PaymentRecord,
+  PushSubscriptionRecord,
   RefreshTokenRecord,
+  ReviewRecord,
   Store,
   UserRecord,
   ViewingListItem,
   ViewingRecord
 } from '../store.js';
 import { filterOffset, isGeoFilter, type SearchFilter } from '../validation.js';
-import { createPostgresPool } from './connection.js';
-import { applyPostgresMigrations } from './migrate.js';
 import * as schema from './schema.js';
 
+export type StoreDatabase =
+  | NodePgDatabase<typeof schema>
+  | NeonHttpDatabase<typeof schema>;
 type Database = NodePgDatabase<typeof schema>;
+
+export interface StoreHooks {
+  initialize?: () => Promise<void>;
+  close?: () => Promise<void>;
+}
+
+/** Backwards-compatible Node factory; loaded at runtime to keep pg out of Workers. */
+export async function createPostgresStore(databaseUrl: string): Promise<PostgresStore> {
+  const modulePath = './node-postgres-store.js';
+  const nodeModule = (await import(/* @vite-ignore */ modulePath)) as typeof import('./node-postgres-store.js');
+  return nodeModule.createPostgresStore(databaseUrl);
+}
+
 type ListingRow = typeof schema.listings.$inferSelect;
 type UserRow = typeof schema.users.$inferSelect;
 
@@ -77,6 +98,8 @@ export function listingRecord(row: ListingRow): ListingRecord {
     lat: row.lat,
     lng: row.lng,
     status: row.status as ListingStatus,
+    ...(row.featured !== undefined ? { featured: row.featured } : {}),
+    ...(row.promoted_until !== undefined ? { promoted_until: row.promoted_until } : {}),
     created_at: row.created_at,
     updated_at: row.updated_at
   };
@@ -101,8 +124,82 @@ export function listingValues(record: ListingRecord): typeof schema.listings.$in
     lat: record.lat,
     lng: record.lng,
     status: record.status,
+    ...(record.featured !== undefined ? { featured: record.featured } : {}),
+    ...(record.promoted_until !== undefined ? { promoted_until: record.promoted_until } : {}),
     created_at: record.created_at,
     updated_at: record.updated_at
+  };
+}
+
+type PaymentRow = typeof schema.payments.$inferSelect;
+
+function paymentRecord(row: PaymentRow): PaymentRecord {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    listing_id: row.listing_id,
+    purpose: row.purpose as PaymentRecord['purpose'],
+    amount_bdt: Number(row.amount_bdt),
+    currency: row.currency as PaymentRecord['currency'],
+    status: row.status as PaymentRecord['status'],
+    tran_id: row.tran_id,
+    gateway_session_id: row.gateway_session_id,
+    gateway_transaction_id: row.gateway_transaction_id,
+    idempotency_key: row.idempotency_key,
+    metadata: row.metadata_json,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    paid_at: row.paid_at
+  };
+}
+
+function paymentValues(
+  record: Partial<PaymentRecord>,
+  partial = false
+): Partial<typeof schema.payments.$inferInsert> {
+  const values: Partial<typeof schema.payments.$inferInsert> = {};
+  const keys = [
+    'id',
+    'user_id',
+    'listing_id',
+    'purpose',
+    'amount_bdt',
+    'currency',
+    'status',
+    'tran_id',
+    'gateway_session_id',
+    'gateway_transaction_id',
+    'idempotency_key',
+    'created_at',
+    'updated_at',
+    'paid_at'
+  ] as const;
+  for (const key of keys) {
+    if (record[key] !== undefined) values[key] = record[key] as never;
+  }
+  if (record.metadata !== undefined) values.metadata_json = record.metadata;
+  if (!partial) {
+    values.id ??= record.id;
+    values.user_id ??= record.user_id;
+    values.listing_id ??= record.listing_id;
+    values.purpose ??= record.purpose;
+    values.amount_bdt ??= record.amount_bdt;
+    values.currency ??= record.currency;
+    values.status ??= record.status;
+    values.tran_id ??= record.tran_id;
+    values.idempotency_key ??= record.idempotency_key;
+    values.created_at ??= record.created_at;
+    values.updated_at ??= record.updated_at;
+  }
+  return values;
+}
+
+type OfferRow = typeof schema.offers.$inferSelect;
+
+function offerRecord(row: OfferRow): OfferRecord {
+  return {
+    ...row,
+    status: row.status as OfferRecord['status']
   };
 }
 
@@ -122,18 +219,36 @@ async function countRows(result: Promise<{ value: number }[]>): Promise<number> 
   return Number(rows[0]?.value ?? 0);
 }
 
-/** Drizzle/node-postgres implementation of the same Store contract as memory. */
+/** Shared Drizzle implementation for node-postgres and Neon HTTP stores. */
 export class PostgresStore implements Store {
   private initialization: Promise<void> | undefined;
+  private readonly db: Database;
+  private readonly hooks: StoreHooks;
 
-  constructor(
-    private readonly db: Database,
-    private readonly pool: Pool
-  ) {}
+  constructor(db: StoreDatabase, hooksOrPool: StoreHooks | Pool = {}) {
+    // Node and Neon expose the same Drizzle query API at runtime. The union is
+    // narrowed here so the existing query code remains strongly typed.
+    this.db = db as Database;
+    if ('end' in hooksOrPool && typeof hooksOrPool.end === 'function') {
+      // Preserve the original PostgresStore(db, pool) API without importing
+      // filesystem migration code into the Worker graph.
+      const pool = hooksOrPool;
+      this.hooks = {
+        initialize: async () => {
+          const migrationPath = './migrate.js';
+          const migrationModule = (await import(/* @vite-ignore */ migrationPath)) as typeof import('./migrate.js');
+          await migrationModule.applyPostgresMigrations(pool);
+        },
+        close: () => pool.end()
+      };
+    } else {
+      this.hooks = hooksOrPool as StoreHooks;
+    }
+  }
 
   async initialize(): Promise<void> {
     this.initialization ??= (async () => {
-      await applyPostgresMigrations(this.pool);
+      await this.hooks.initialize?.();
       await seedPostgres(this.db);
     })();
     return this.initialization;
@@ -144,7 +259,7 @@ export class PostgresStore implements Store {
   }
 
   async close(): Promise<void> {
-    await this.pool.end();
+    await this.hooks.close?.();
   }
 
   async userById(id: string): Promise<UserRecord | undefined> {
@@ -349,6 +464,8 @@ export class PostgresStore implements Store {
     if (patch.lat !== undefined) values.lat = patch.lat;
     if (patch.lng !== undefined) values.lng = patch.lng;
     if (patch.status !== undefined) values.status = patch.status;
+    if (patch.featured !== undefined) values.featured = patch.featured;
+    if (patch.promoted_until !== undefined) values.promoted_until = patch.promoted_until;
     if (patch.created_at !== undefined) values.created_at = patch.created_at;
     if (patch.updated_at !== undefined) values.updated_at = patch.updated_at;
     if (Object.keys(values).length === 0) return this.listingById(id);
@@ -564,6 +681,223 @@ export class PostgresStore implements Store {
       .orderBy(asc(schema.messages.created_at), asc(schema.messages.id));
     return rows;
   }
+
+  async viewingById(id: string): Promise<ViewingRecord | undefined> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.viewings).where(eq(schema.viewings.id, id)).limit(1);
+    return rows[0];
+  }
+
+  async updateViewing(id: string, patch: Partial<ViewingRecord>): Promise<ViewingRecord | undefined> {
+    await this.ready();
+    const values: Partial<typeof schema.viewings.$inferInsert> = {};
+    if (patch.listing_id !== undefined) values.listing_id = patch.listing_id;
+    if (patch.customer_id !== undefined) values.customer_id = patch.customer_id;
+    if (patch.preferred_at !== undefined) values.preferred_at = patch.preferred_at;
+    if (patch.message !== undefined) values.message = patch.message;
+    if (patch.status !== undefined) values.status = patch.status;
+    if (patch.created_at !== undefined) values.created_at = patch.created_at;
+    if (Object.keys(values).length === 0) return this.viewingById(id);
+    const rows = await this.db.update(schema.viewings).set(values).where(eq(schema.viewings.id, id)).returning();
+    return rows[0];
+  }
+
+  async paymentById(id: string): Promise<PaymentRecord | undefined> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.payments).where(eq(schema.payments.id, id)).limit(1);
+    return rows[0] ? paymentRecord(rows[0]) : undefined;
+  }
+
+  async paymentByTranId(tranId: string): Promise<PaymentRecord | undefined> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.payments).where(eq(schema.payments.tran_id, tranId)).limit(1);
+    return rows[0] ? paymentRecord(rows[0]) : undefined;
+  }
+
+  async paymentByIdempotencyKey(key: string): Promise<PaymentRecord | undefined> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.payments).where(eq(schema.payments.idempotency_key, key)).limit(1);
+    return rows[0] ? paymentRecord(rows[0]) : undefined;
+  }
+
+  async createPayment(record: PaymentRecord): Promise<void> {
+    await this.ready();
+    await this.db.insert(schema.payments).values(paymentValues(record) as typeof schema.payments.$inferInsert);
+  }
+
+  async updatePayment(id: string, patch: Partial<PaymentRecord>): Promise<PaymentRecord | undefined> {
+    await this.ready();
+    const values = paymentValues(patch as PaymentRecord, true);
+    if (Object.keys(values).length === 0) return this.paymentById(id);
+    const rows = await this.db.update(schema.payments).set(values).where(eq(schema.payments.id, id)).returning();
+    return rows[0] ? paymentRecord(rows[0]) : undefined;
+  }
+
+  async listPayments(userId: string): Promise<PaymentRecord[]> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.payments).where(eq(schema.payments.user_id, userId)).orderBy(desc(schema.payments.created_at));
+    return rows.map(paymentRecord);
+  }
+
+  async listAllPayments(): Promise<PaymentRecord[]> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.payments).orderBy(desc(schema.payments.created_at));
+    return rows.map(paymentRecord);
+  }
+
+  async createNotification(record: NotificationRecord): Promise<void> {
+    await this.ready();
+    await this.db.insert(schema.notifications).values(record);
+  }
+
+  async listNotifications(userId: string): Promise<NotificationRecord[]> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.notifications).where(eq(schema.notifications.user_id, userId)).orderBy(desc(schema.notifications.created_at));
+    return rows;
+  }
+
+  async markNotificationRead(id: string, userId: string, at: string): Promise<NotificationRecord | undefined> {
+    await this.ready();
+    const existing = await this.db.select().from(schema.notifications)
+      .where(and(eq(schema.notifications.id, id), eq(schema.notifications.user_id, userId)))
+      .limit(1);
+    if (!existing[0]) return undefined;
+    if (existing[0].read_at !== null) return existing[0];
+    const rows = await this.db.update(schema.notifications)
+      .set({ read_at: at })
+      .where(and(eq(schema.notifications.id, id), eq(schema.notifications.user_id, userId), isNull(schema.notifications.read_at)))
+      .returning();
+    return rows[0] ?? existing[0];
+  }
+
+  async markAllNotificationsRead(userId: string, at: string): Promise<number> {
+    await this.ready();
+    const rows = await this.db.update(schema.notifications)
+      .set({ read_at: at })
+      .where(and(eq(schema.notifications.user_id, userId), isNull(schema.notifications.read_at)))
+      .returning({ id: schema.notifications.id });
+    return rows.length;
+  }
+
+  async countUnreadNotifications(userId: string): Promise<number> {
+    await this.ready();
+    return countRows(this.db.select({ value: count() }).from(schema.notifications).where(and(eq(schema.notifications.user_id, userId), isNull(schema.notifications.read_at))));
+  }
+
+  async savePushSubscription(record: PushSubscriptionRecord): Promise<void> {
+    await this.ready();
+    await this.db.insert(schema.pushSubscriptions).values(record).onConflictDoUpdate({
+      target: [schema.pushSubscriptions.user_id, schema.pushSubscriptions.endpoint],
+      set: { p256dh: record.p256dh, auth: record.auth }
+    });
+  }
+
+  async deletePushSubscription(userId: string, endpoint: string): Promise<void> {
+    await this.ready();
+    await this.db.delete(schema.pushSubscriptions).where(and(eq(schema.pushSubscriptions.user_id, userId), eq(schema.pushSubscriptions.endpoint, endpoint)));
+  }
+
+  async listPushSubscriptions(userId?: string): Promise<PushSubscriptionRecord[]> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.pushSubscriptions).where(userId ? eq(schema.pushSubscriptions.user_id, userId) : undefined);
+    return rows;
+  }
+
+  async reviewById(id: string): Promise<ReviewRecord | undefined> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.reviews).where(eq(schema.reviews.id, id)).limit(1);
+    return rows[0];
+  }
+
+  async reviewByListingCustomer(listingId: string, customerId: string): Promise<ReviewRecord | undefined> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.reviews).where(and(eq(schema.reviews.listing_id, listingId), eq(schema.reviews.customer_id, customerId))).limit(1);
+    return rows[0];
+  }
+
+  async createReview(record: ReviewRecord): Promise<void> {
+    await this.ready();
+    await this.db.insert(schema.reviews).values(record);
+  }
+
+  async updateReview(id: string, patch: Partial<ReviewRecord>): Promise<ReviewRecord | undefined> {
+    await this.ready();
+    const values: Partial<typeof schema.reviews.$inferInsert> = {};
+    if (patch.rating !== undefined) values.rating = patch.rating;
+    if (patch.comment !== undefined) values.comment = patch.comment;
+    if (patch.response !== undefined) values.response = patch.response;
+    if (patch.response_at !== undefined) values.response_at = patch.response_at;
+    if (patch.hidden !== undefined) values.hidden = patch.hidden;
+    if (patch.updated_at !== undefined) values.updated_at = patch.updated_at;
+    if (Object.keys(values).length === 0) return this.reviewById(id);
+    const rows = await this.db.update(schema.reviews).set(values).where(eq(schema.reviews.id, id)).returning();
+    return rows[0];
+  }
+
+  async deleteReview(id: string): Promise<void> {
+    await this.ready();
+    await this.db.delete(schema.reviews).where(eq(schema.reviews.id, id));
+  }
+
+  async listReviews(listingId: string, includeHidden = false): Promise<ReviewRecord[]> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.reviews)
+      .where(includeHidden ? eq(schema.reviews.listing_id, listingId) : and(eq(schema.reviews.listing_id, listingId), eq(schema.reviews.hidden, false)))
+      .orderBy(desc(schema.reviews.created_at));
+    return rows;
+  }
+
+  async listAllReviews(): Promise<ReviewRecord[]> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.reviews).orderBy(desc(schema.reviews.created_at));
+    return rows;
+  }
+
+  async offerById(id: string): Promise<OfferRecord | undefined> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.offers).where(eq(schema.offers.id, id)).limit(1);
+    return rows[0] ? offerRecord(rows[0]) : undefined;
+  }
+
+  async offerByListingCustomer(listingId: string, customerId: string): Promise<OfferRecord | undefined> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.offers).where(and(eq(schema.offers.listing_id, listingId), eq(schema.offers.customer_id, customerId))).limit(1);
+    return rows[0] ? offerRecord(rows[0]) : undefined;
+  }
+
+  async createOffer(record: OfferRecord): Promise<void> {
+    await this.ready();
+    await this.db.insert(schema.offers).values(record);
+  }
+
+  async updateOffer(id: string, patch: Partial<OfferRecord>): Promise<OfferRecord | undefined> {
+    await this.ready();
+    const values: Partial<typeof schema.offers.$inferInsert> = {};
+    if (patch.amount_bdt !== undefined) values.amount_bdt = patch.amount_bdt;
+    if (patch.message !== undefined) values.message = patch.message;
+    if (patch.status !== undefined) values.status = patch.status;
+    if (patch.counter_amount_bdt !== undefined) values.counter_amount_bdt = patch.counter_amount_bdt;
+    if (patch.decided_at !== undefined) values.decided_at = patch.decided_at;
+    if (patch.updated_at !== undefined) values.updated_at = patch.updated_at;
+    if (Object.keys(values).length === 0) return this.offerById(id);
+    const rows = await this.db.update(schema.offers).set(values).where(eq(schema.offers.id, id)).returning();
+    return rows[0] ? offerRecord(rows[0]) : undefined;
+  }
+
+  async listOffersForListing(listingId: string): Promise<OfferRecord[]> {
+    await this.ready();
+    const rows = await this.db.select().from(schema.offers).where(eq(schema.offers.listing_id, listingId)).orderBy(desc(schema.offers.created_at));
+    return rows.map(offerRecord);
+  }
+
+  async listOffersForUser(userId: string): Promise<OfferRecord[]> {
+    await this.ready();
+    const ownedRows = await this.db.select({ id: schema.listings.id }).from(schema.listings).where(eq(schema.listings.owner_id, userId));
+    const predicates = [eq(schema.offers.customer_id, userId)];
+    if (ownedRows.length > 0) predicates.push(inArray(schema.offers.listing_id, ownedRows.map((row) => row.id)));
+    const rows = await this.db.select().from(schema.offers).where(or(...predicates)).orderBy(desc(schema.offers.created_at));
+    return rows.map(offerRecord);
+  }
 }
 
 /** Insert the deterministic demo records without overwriting existing data. */
@@ -586,17 +920,5 @@ export async function seedPostgres(db: Database): Promise<void> {
   }
   for (const listing of listings) {
     await db.insert(schema.listings).values(listingValues(listing)).onConflictDoNothing();
-  }
-}
-
-export async function createPostgresStore(databaseUrl: string): Promise<PostgresStore> {
-  const pool = createPostgresPool(databaseUrl);
-  const store = new PostgresStore(drizzle(pool, { schema }), pool);
-  try {
-    await store.initialize();
-    return store;
-  } catch (error) {
-    await pool.end();
-    throw error;
   }
 }

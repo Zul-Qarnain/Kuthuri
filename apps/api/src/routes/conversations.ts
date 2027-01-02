@@ -7,6 +7,7 @@ import type { Context, Next } from 'hono';
 import { requireAuth, type AppVariables } from '../auth.js';
 import { ApiError } from '../errors.js';
 import { readJson } from './auth.js';
+import { emitNotification } from '../notifications.js';
 
 type ConversationContext = Context<{ Variables: AppVariables }>;
 
@@ -60,6 +61,13 @@ export function conversationRoutes(): Hono<{ Variables: AppVariables }> {
       body: body.message,
       created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
     });
+    await emitNotification(store, c.get('services').push, {
+      user_id: conversation.owner_id,
+      type: 'message',
+      title: 'New message',
+      body: `${user.name}: ${body.message}`,
+      link: `/messages/${conversation.id}`
+    });
     return c.json(conversation, status);
   });
 
@@ -89,6 +97,16 @@ export function conversationRoutes(): Hono<{ Variables: AppVariables }> {
       created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
     };
     await store.addMessage(message);
+    const conversation = await store.conversationById(message.conversation_id);
+    if (conversation) {
+      await emitNotification(store, c.get('services').push, {
+        user_id: conversation.customer_id === user.id ? conversation.owner_id : conversation.customer_id,
+        type: 'message',
+        title: 'New message',
+        body: `${user.name}: ${message.body}`,
+        link: `/messages/${conversation.id}`
+      });
+    }
     return c.json(message, 201);
   });
 

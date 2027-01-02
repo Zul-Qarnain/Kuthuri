@@ -1,28 +1,29 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { auth } from '$lib/auth.svelte';
+  import { t } from '$lib/i18n';
   import Icon, { type IconName } from './Icon.svelte';
 
   const path = $derived(page.url.pathname);
   const profilePath = $derived(auth.isAuthenticated ? auth.dashboardPath : '/login');
 
   const items = $derived.by((): {
-    label: string;
+    key: string;
     href: string;
     icon: IconName;
     match: (p: string) => boolean;
   }[] => [
-    { label: 'Home', href: '/', icon: 'home', match: (p) => p === '/' },
-    { label: 'Search', href: '/search', icon: 'search', match: (p) => p.startsWith('/search') },
-    { label: 'Saved', href: '/dashboard', icon: 'heart', match: (p) => p.startsWith('/dashboard') },
+    { key: 'nav.home', href: '/', icon: 'home', match: (p) => p === '/' },
+    { key: 'nav.search', href: '/search', icon: 'search', match: (p) => p.startsWith('/search') },
+    { key: 'nav.saved', href: '/dashboard', icon: 'heart', match: (p) => p.startsWith('/dashboard') },
     {
-      label: 'Messages',
+      key: 'nav.messages',
       href: '/messages',
       icon: 'message',
       match: (p) => p.startsWith('/messages')
     },
     {
-      label: 'Profile',
+      key: 'nav.profile',
       href: profilePath,
       icon: 'user',
       match: (p) => p.startsWith('/owner') || p.startsWith('/admin') || p.startsWith('/login')
@@ -31,12 +32,12 @@
 </script>
 
 <nav class="bottom-nav" aria-label="Mobile">
-  {#each items as item (item.label)}
+  {#each items as item (item.key)}
     <a href={item.href} class={item.match(path) ? 'active' : ''}>
       <span class="pill">
-        <Icon name={item.icon} size={20} filled={item.label === 'Saved' && item.match(path)} />
+        <Icon name={item.icon} size={20} filled={item.key === 'nav.saved' && item.match(path)} />
       </span>
-      <span class="label">{item.label}</span>
+      <span class="label">{$t(item.key)}</span>
     </a>
   {/each}
 </nav>

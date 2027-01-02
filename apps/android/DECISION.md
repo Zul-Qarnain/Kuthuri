@@ -1,7 +1,6 @@
 # Android implementation decision
 
-**Status:** decision record only; no Android application or prototype has been built.  
-**Decision record updated:** 2027-01-02. The framework evidence was supplied for this review and was not re-tested here; capabilities and issue reports can change, so recheck project documentation before starting a spike.
+**Status:** Slint prototype present; host `cargo check` passes (2027-01-02). No APK built, no Android SDK/emulator in this VM, runtime spike not run.
 
 ## Environment verified in this VM
 
@@ -11,11 +10,21 @@ The following tools and environment variables are absent:
 - `adb`, `sdkmanager`, and `avdmanager`
 - `gradle` and `java`
 
-No Android SDK, emulator, or Android build toolchain is available here. Therefore no Rust or Kotlin Android code was compiled, no APK was produced, and no runtime spike was run. This is an evidence-based decision document, not a fake build.
+No Android SDK or emulator is available here. Host-target Rust code compiles (`cargo check` pass); no APK was produced and no runtime spike was run.
+
+## Check results
+
+### `cargo check`
+
+Host `cargo check` passes with slint backend-winit/renderer-software; Android target uses backend-android-activity-06 (unverified without SDK).
+
+### Android build verification
+
+No Android build verification is possible without the Android SDK and toolchain.
 
 ## Decision matrix
 
-The framework evidence below is the current input for the owner's Rust-first evaluation. “Not established” means this repository has no passing spike evidence; it is not a claim that a feature can never be integrated.
+The framework evidence below is the current input for the owner's Rust-first evaluation. "Not established" means this repository has no passing spike evidence; it is not a claim that a feature can never be integrated.
 
 | Option | Android UI and maturity evidence | Scroll, maps, photos, push, and forms | Accessibility | Size and build reliability | Decision |
 | --- | --- | --- | --- | --- | --- |

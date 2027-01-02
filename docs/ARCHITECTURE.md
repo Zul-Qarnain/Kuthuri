@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | Web | TypeScript, SvelteKit, Svelte 5 | Vercel or Cloudflare Pages; Node adapter remains available for local/self-hosted use |
 | API | TypeScript + Hono | Cloudflare Workers or Vercel functions; Node locally |
-| Relational data | PostgreSQL through Neon or Supabase; Drizzle repository, schema, and migrations on Node/Vercel | Free-tier Postgres projects; Workers remain in-memory in this phase |
+| Relational data | PostgreSQL through Neon or Supabase; shared Drizzle repository with Node and Neon HTTP drivers | Free-tier Postgres projects; Workers use Neon HTTP when `DATABASE_URL` is set, otherwise seeded memory |
 | Media | Validated local-disk development uploads and R2 presigned uploads | Node local disk or Cloudflare R2 configuration; production media delivery remains later work |
 | Desktop Windows/Linux/macOS | Rust native UI with GPUI | Standalone `apps/desktop-gpui` crate; native OS window and GPU rendering |
 | Android | Rust native evaluation first: Dioxus, Slint, Iced, or Tauri-Android | Spike first; lightweight Kotlin Jetpack Compose single-activity fallback if the criteria are not met |
@@ -38,16 +38,25 @@ The complete route summary is in the root `README.md`; API implementation detail
 
 ## Data and persistence
 
-The runtime now has two explicit repository paths:
+The runtime has three explicit repository paths:
 
 - **Node and Vercel:** `createNodeStore()` selects the async Drizzle `PostgresStore` when `DATABASE_URL` is set. It uses `node-postgres`/`pg`, with TLS handling for Neon/Supabase URLs and no TLS by default for local Docker Postgres. Migrations and the idempotent demo seed can be run with `npm run db:migrate` and `npm run db:seed`; initialization also applies them.
+- **Cloudflare Workers:** `createWorkerStore()` selects `NeonStore` when `DATABASE_URL` is set. `NeonStore` reuses the shared Drizzle query/mapping logic through `drizzle-orm/neon-http` and `@neondatabase/serverless`; the Worker graph does not import `pg`, `node:fs`, or other Node builtins. Without a URL it uses the seeded in-memory fallback.
 - **Development and tests:** when `DATABASE_URL` is unset, the seeded `InMemoryStore` remains the zero-setup fallback. Data resets on restart, and tests do not require a database service.
 
-**Verification limit:** this VM has no Docker, `psql`, or real Postgres service. Repository mapping and SSL configuration are unit-tested and typechecked, but live Neon, Supabase, and local Postgres integration has not been run. Do not claim production persistence until migration, seed, and API smoke tests pass against a real database.
+The Neon HTTP driver does not execute the multi-statement filesystem migration files. Run `npm run db:migrate` and `npm run db:seed` from Node/Vercel (or apply `0001_init.sql` and `0002_phase3.sql` through the provider) before enabling `DATABASE_URL` on a Worker. Worker initialization fails loudly if the schema is not migrated instead of silently falling back to memory.
 
-**Cloudflare Workers:** the supported Worker configuration remains the seeded in-memory store. Slice 2 did not add a `drizzle-orm/neon-http` repository: the existing Postgres implementation is coupled to `NodePgDatabase`, `pg::Pool`, and filesystem migration loading, and the Worker bundle must not pull Node builtins into its graph. A separate Worker-safe Neon HTTP repository and bundle validation are required before `DATABASE_URL` can be supported there. Setting it on the current Worker is unsupported, not a persistence switch.
+**Verification limit:** this VM has no Docker, `psql`, or real Postgres service. Repository mapping, SSL configuration, Worker store selection, mocked Neon construction, and the Wrangler dry-run are unit/build-tested, but live Neon, Supabase, and local Postgres integration has not been run. Do not claim production persistence until migration, seed, and API smoke tests pass against a real database.
 
 Cloudflare D1 is SQLite-based, not Postgres-based. A D1 deployment needs a separate D1 repository and SQLite-flavored migration; the Postgres schema must not be applied to D1. Local-disk uploads are Node-only; R2 presigned uploads are configured separately and do not imply database persistence.
+
+## Payments, notifications, reviews, and offers
+
+Promotion payments use a provider boundary with a development mock and a fetch-based SSLCommerz sandbox adapter. Payment records have unique transaction and idempotency keys and a `pending -> processing -> paid/failed/cancelled` state machine, with refunds from paid. IPN handling verifies SSLCommerz `verify_sign`, validates amount/currency/status, and is replay-safe. Paid payments set `featured` and `promoted_until` once; no escrow or real credentials are included.
+
+The notification center persists in-app notifications and unread/read state for viewing, message, moderation, payment, review, and offer events. Web Push subscriptions are stored through `POST/DELETE /notifications/push-subscriptions`; `PushSender` is the VAPID delivery boundary. The default is a no-op without keys, and live delivery requires an injected adapter—this phase does not claim working Web Push encryption/delivery. FCM is an interface stub for native clients. SMS OTP uses a mock development provider or an HTTP aggregator configured by `SMS_API_URL`/`SMS_API_KEY`; production requires a real provider.
+
+Reviews require a viewing request or conversation with the owner, are unique per customer/listing, and support owner responses and admin moderation. Offers apply only to published sale listings and support counter-offers and customer responses with notifications.
 
 ## Maps and location privacy
 
@@ -105,22 +114,64 @@ A shared Rust core can be exposed through **UniFFI** later if it proves useful. 
 
 Free tiers are quotas, not unlimited production capacity. Request/CPU time, function execution, bandwidth, storage, database connections, custom-domain, and build limits vary by provider and can change. The deployment guide records provider-specific steps and sources; always recheck the current dashboard before launch.
 
-The Node/Vercel Postgres repository is implemented but still needs a real-database integration check. The current Worker's in-memory store is especially important on serverless platforms: a new isolate or instance can have empty state, and restarts lose data. Do not present the Worker deployment as persistent. R2 media delivery, push notifications, browser map validation, and native app-store distribution are separate follow-up work.
+The Node/Vercel and Neon HTTP Worker repositories are implemented but still need real-database integration checks. Without `DATABASE_URL`, a Worker isolate's in-memory store can be empty after restart; do not present that fallback as persistent. R2 media delivery, live VAPID/FCM delivery, real SSLCommerz/SMS credentials, browser map validation, and native app-store distribution are separate follow-up work.
 
 ## Roadmap
 
 1. Keep web and TypeScript API checks green; validate the new MapLibre pages in a browser, including tile/WebGL fallback.
-2. Verify the Node/Vercel Postgres `Store` against Neon, Supabase, or local Postgres with migration, seed, and API smoke tests.
-3. Decide whether a separate Worker-safe Neon HTTP repository or D1 repository is needed; do not assume the Node driver works on Workers.
-4. Run the GPUI app on a supported desktop GPU/display and continue native platform checks.
+2. Verify both the Node/Vercel Postgres `Store` and the Worker Neon HTTP `Store` against Neon, Supabase, or local Postgres with migration, seed, and API smoke tests.
+3. Keep the Neon HTTP Worker path bundle-checked; evaluate a separate D1 repository only if SQLite storage is explicitly required.
+4. Keep the GPUI app on a supported desktop GPU/display and continue native platform checks.
 5. Run the Android spike against all eight criteria and choose Rust or Kotlin Compose from evidence.
 6. Build and test the SwiftUI iOS app in Xcode; evaluate UniFFI only if shared Rust logic has a clear benefit.
-7. Add production R2 media delivery, push notifications, payments, and app-store packaging in dependency order.
+7. Add production R2 media delivery, live VAPID/FCM delivery, real payment/SMS credentials, and app-store packaging in dependency order.
+
+## Phase 3: native support (payments, notifications, reviews, offers)
+
+### Desktop (Rust GPUI)
+
+`apps/desktop-gpui` is updated to support Phase 3 features:
+
+- **Auth screen** with phone/OTP login pattern
+- **Favorites screen** for saved homes with loading/error/empty states
+- **Messages screen** for conversations with listing titles and last message
+- **Payments screen** for promotion payments and status tracking
+- **Notifications screen** for unread/read notification state
+- **Reviews screen** for listing reviews with average rating
+- **Offers screen** for sale offers with counter offers and decisions
+
+The API client in `src/api.rs` includes all new endpoints with error handling and demo fallback. The UI screens follow the same patterns as the existing home/search/detail views with consistent design tokens.
+
+`cargo check` passes on Linux with Rust stable. A real GPU/display is required to launch the window; no native packaging is provided.
+
+### Android (Slint evaluation)
+
+See `apps/android/README.md` for the Slint prototype and `apps/android/DECISION.md` for the evaluation matrix. The prototype includes:
+
+- Cargo project with `slint` and `slint-android` dependencies
+- `.slint` UI files for listing grid and detail header
+- Rust main fetching API/mock data
+- Android build instructions via `cargo-apk`
+
+Gates: Build reliability and UI pass; maps, photos, push, and accessibility fail without platform interop.
+
+### iOS (SwiftUI expanded)
+
+`apps/ios` is expanded with Phase 3 screens:
+
+- **FavoritesView** — lists saved homes, taps listing for detail
+- **MessagesView** — lists conversations with listing title and last message
+- **NotificationsView** — lists notifications with read/unread state
+- **PaymentsView** — lists promotion payments with status
+- **ReviewsView** — shows listing reviews with average rating
+- **OffersView** — lists offers with counter offers and decisions
+
+All screens use the same design tokens and API client as existing views. No build has been produced in this Linux environment; Xcode on macOS is required to compile and test.
 
 ## Documentation
 
 - [Deployment guide](DEPLOY.md)
 - [API setup and storage](../apps/api/README.md)
 - [GPUI desktop scaffold](../apps/desktop-gpui/README.md)
-- [Android evaluation](../apps/android/DECISION.md)
+- [Android evaluation and prototype](../apps/android/README.md)
 - [iOS SwiftUI scaffold](../apps/ios/README.md)

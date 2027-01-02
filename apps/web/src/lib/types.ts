@@ -29,6 +29,8 @@ export interface Listing {
   status: ListingStatus;
   owner: Owner;
   created_at: string;
+  featured?: boolean;
+  promoted_until?: string | null;
 }
 
 export interface User {
@@ -134,3 +136,68 @@ export const AMENITIES = [
   'Security',
   'Veranda'
 ] as const;
+
+export type PaymentStatus = 'pending' | 'processing' | 'paid' | 'failed' | 'cancelled' | 'refunded';
+
+export interface Payment {
+  id: string;
+  user_id: string;
+  listing_id: string;
+  purpose: 'promotion';
+  amount_bdt: number;
+  currency: 'BDT';
+  status: PaymentStatus;
+  tran_id: string;
+  gateway_session_id: string | null;
+  gateway_transaction_id: string | null;
+  idempotency_key: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  paid_at: string | null;
+}
+
+export interface AppNotification {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface Review {
+  id: string;
+  listing_id: string;
+  customer_id: string;
+  rating: number;
+  comment: string;
+  response: string | null;
+  response_at: string | null;
+  hidden: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReviewList {
+  items: Review[];
+  total: number;
+  average_rating: number;
+}
+
+export type OfferStatus = 'pending' | 'countered' | 'accepted' | 'declined' | 'withdrawn';
+
+export interface Offer {
+  id: string;
+  listing_id: string;
+  customer_id: string;
+  amount_bdt: number;
+  message: string | null;
+  status: OfferStatus;
+  counter_amount_bdt: number | null;
+  created_at: string;
+  updated_at: string;
+  decided_at: string | null;
+}

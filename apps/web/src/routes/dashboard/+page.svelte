@@ -2,6 +2,7 @@
   import { getConversations, getFavorites, getViewings, logout } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
   import { capitalize, formatDateTime, timeAgo } from '$lib/format';
+  import { t } from '$lib/i18n';
   import Icon from '$lib/components/Icon.svelte';
   import ListingCard from '$lib/components/ListingCard.svelte';
   import StatCard from '$lib/components/StatCard.svelte';
@@ -52,7 +53,7 @@
 <div class="container page">
   <header class="dash-head">
     <div>
-      <p class="dash-kicker">Dhaka renter &amp; buyer portal</p>
+      <p class="dash-kicker">{$t('dashboard.renterPortal')}</p>
       <h1>Assalamu alaikum, {firstName}</h1>
     </div>
     {#if auth.isAuthenticated}

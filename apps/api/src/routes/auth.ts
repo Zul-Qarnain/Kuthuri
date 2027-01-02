@@ -106,6 +106,10 @@ export function authRoutes(): Hono<{ Variables: AppVariables }> {
       throw ApiError.validation((e as PhoneError).message);
     }
 
+    if (config.env.NODE_ENV === 'production' && c.get('services').sms.mode === 'mock') {
+      throw ApiError.internal('SMS provider is not configured');
+    }
+
     // Rate limit: max 5 OTP requests per phone per 15 minutes.
     const since = addMinutes(nowRfc3339(), -OTP_REQUEST_WINDOW_MINUTES);
     if (await store.countOtpsSince(phone, since) >= OTP_REQUEST_MAX) {
@@ -125,6 +129,11 @@ export function authRoutes(): Hono<{ Variables: AppVariables }> {
       created_at: now,
       consumed_at: null
     });
+    try {
+      await c.get('services').sms.sendOtp({ phone, code });
+    } catch {
+      throw ApiError.internal('could not send OTP through the SMS provider');
+    }
 
     return c.json({
       sent: true,

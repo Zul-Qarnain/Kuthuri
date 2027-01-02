@@ -13,5 +13,7 @@ compatibility_date = "2025-01-01"
 # KUTHURI_DEV_OTP = "1"
 # Comma-separated extra CORS origins, e.g. your Vercel web app domain:
 # KUTHURI_CORS_ORIGINS = "https://kuthuri-web.vercel.app"
-# DATABASE_URL is intentionally NOT set here; the current Worker store is in-memory.
-# Node/Vercel can use the Drizzle Postgres repository in src/db/ (see README).
+# DATABASE_URL is intentionally NOT set here. Without it the Worker uses the
+# seeded in-memory store. For persistence, run npm run db:migrate and db:seed
+# from Node first, then set DATABASE_URL as a secret to select NeonStore via
+# the Neon HTTP driver. Do not use node:pg or local-disk uploads on Workers.

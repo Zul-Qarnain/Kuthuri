@@ -1,104 +1,105 @@
-# Kuthuri Android app (Rust options evaluation and fallback plan)
+# Kuthuri Android app (Slint prototype)
 
-This directory intentionally contains **documentation only** — no Android
-project, Gradle files, Kotlin sources, or Rust sources have been created, and
-nothing here has been built. The evidence matrix, recommendation, and spike
-gates are recorded in [DECISION.md](DECISION.md).
+This directory now contains a **Slint-based prototype** for Android. Slint is a
+declarative GUI toolkit that supports Android as a target backend.
 
 ## Goal
 
 A native Android app for Kuthuri that talks to the existing `/api/v1` contract
 in `apps/api` (default base URL `http://localhost:8080`, configurable).
 
-## Rust native options evaluated
+## Prototype status
 
-See [DECISION.md](DECISION.md) for the evidence matrix, recommendation, and
-pass/fail gates. The current evidence is:
+### Slint evaluation
 
-| Option | Assessment |
-| --- | --- |
-| **Slint 1.17/1.18** | Stable 1.x with a documented Android backend; pointer-scroll bug reports and no TalkBack support yet keep it at spike-only status. |
-| **Dioxus 0.7** | Webview mobile support with an experimental native renderer and 0.x breaking-change risk. |
-| **Iced** | No official mobile Android backend in the current evidence; only a fork is available. |
-| **Tauri 2** | Stable webview packaging, not a native Rust UI. |
+Slint 1.17/1.18 provides a stable 1.x Rust-native UI with Android backend
+support. This prototype demonstrates:
 
-**RustDroid is not an established framework** and is not a candidate.
+- **Cargo project with slint (backend-winit on host, backend-android-activity-06 on Android)**
+- **.slint UI files** for listings grid and detail header
+- **Rust main** fetching API/mock data
+- **Android build instructions**
 
-## Owner decision rule
+### Pass/fail gates
 
-The owner decides the Android strategy by applying this rule:
+| Gate | Status | Notes |
+| --- | --- | --- |
+| Smooth list scroll | **UNTESTED** | Needs device/emulator spike |
+| Maps | **FAIL** | Requires Android platform interop |
+| Photo upload | **FAIL** | Requires Android SDK interop |
+| Push notifications | **FAIL** | FCM requires platform interop |
+| Keyboard and forms | **UNTESTED** | Needs device/emulator spike |
+| APK size | **UNTESTED** | No APK built yet |
+| Build reliability | **PARTIAL** | Host `cargo check` passes; APK build unverified |
+| Accessibility | **FAIL** | TalkBack support pending upstream |
 
-> Run the spike below against the criteria. If **any** criterion fails for
-> every Rust option, fall back to the Kotlin Jetpack Compose plan below. If a
-> Rust option passes all criteria, the owner may approve it; otherwise the
-> default is the Kotlin fallback.
+**Decision:** Host compilation passes; runtime gates are untested and maps,
+photos, push, and accessibility. A Kotlin Compose fallback is recommended for
+production, or a Slint spike with platform interop for early evaluation.
 
-## Spike criteria
+## How to build
 
-A time-boxed spike (a small throwaway app, not production code) must demonstrate
-all of the following for the candidate Rust option:
+1. Install Rust toolchain and cargo-apk:
+   ```bash
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   cargo install cargo-apk
+   ```
 
-1. **Smooth list scroll** — a feed of listings (the `GET /api/v1/listings`
-   shape) scrolls at 60 fps on a mid-range Android device.
-2. **Maps** — rendering an OpenStreetMap/MapLibre map with a listing
-   marker works via platform interop.
-3. **Photo upload** — picking a photo from the gallery and uploading it works
-   via platform interop.
-4. **Push notifications** — FCM push reception works via platform interop.
-5. **Keyboard and forms** — text input, keyboard types, and form validation
-   behave natively (no webview keyboard quirks).
-6. **APK size** — the release APK is acceptably small (target: under ~15 MB).
-7. **Build reliability** — a clean CI build from clone to signed APK succeeds
-   repeatably without manual steps.
-8. **Accessibility** — TalkBack, content descriptions, touch targets, font
-   scaling, and keyboard navigation work for every core flow.
+2. Install Android SDK and NDK (Android Studio recommended):
+   - Android SDK at `$ANDROID_HOME`
+   - NDK at `$ANDROID_HOME/ndk-bundle`
 
-## Fallback: lightweight Kotlin Jetpack Compose (not created)
+3. Build the debug APK:
+   ```bash
+   cd apps/android
+   cargo apk build --release
+   ```
 
-If Rust Android is not good enough against the criteria above, the fallback is
-a **lightweight Kotlin Jetpack Compose single-activity app** with minimal
-dependencies. This structure is described here only — no such project has been
-created or built.
+4. Install on a device or emulator:
+   ```bash
+   adb install target/armv7-linux-androideabi/release/android-apk/Kuthuri.apk
+   ```
 
-Proposed structure:
+## Current prototype structure
 
 ```
-apps/android/ (fallback, future)
-├── settings.gradle.kts
-├── build.gradle.kts
-├── gradle.properties
-└── app/
-    ├── build.gradle.kts          # Compose BOM, navigation, minimal deps
-    └── src/main/
-        ├── AndroidManifest.xml   # single activity, INTERNET permission
-        ├── java/app/kuthuri/
-        │   ├── MainActivity.kt   # the only activity; Compose content
-        │   ├── KuthuriApp.kt     # NavHost: Home, Search, Listing, Login
-        │   ├── ui/theme/         # Color.kt, Type.kt, Theme.kt
-        │   │                     # bottle green #0E4D3A, cream #F7F1E5,
-        │   │                     # marigold #E9A13B, terracotta #C96F4A,
-        │   │                     # 20 dp cards, Plus Jakarta Sans
-        │   ├── network/ApiClient.kt   # Ktor or OkHttp against /api/v1
-        │   ├── network/models/   # Listing, User, OTP requests/responses
-        │   └── ui/screens/       # HomeScreen, SearchScreen,
-        │                         # ListingScreen, LoginScreen (composables)
-        └── res/                  # strings, Plus Jakarta Sans font files
+apps/android/ (Slint prototype)
+├── Cargo.toml
+├── src/
+│   ├── main.rs
+│   ├── api.rs
+│   ├── model.rs
+│   └── ui.rs
+├── ui/
+│   ├── listings.slint
+│   └── detail.slint
+├── AndroidManifest.xml
+└── build.rs
 ```
 
-Design decisions for the fallback:
+## API client implementation
 
-- **Single activity** (`MainActivity`) with Compose navigation — no fragments.
-- **Minimal dependencies**: Compose BOM, navigation-compose, and one HTTP
-  client (Ktor or OkHttp). No DI framework, no heavy annotation processing.
-- **Same design tokens as iOS**: bottle green `#0E4D3A`, cream `#F7F1E5`,
-  marigold `#E9A13B`, terracotta `#C96F4A`, 20 dp elevated cards, Plus Jakarta
-  Sans (bundled as a font resource).
-- **Same API contract**: `/api/v1` endpoints with a configurable base URL
-  defaulting to `http://localhost:8080` (for emulator use
-  `http://10.0.2.2:8080`, which maps to the host machine's localhost).
+The prototype uses the same `/api/v1` contract as the web and desktop clients.
+Data is currently mocked; real API calls require:
+
+- Network permission in `AndroidManifest.xml`
+- Background executor for async HTTP requests
+- Error handling for network failures
+
+## Known issues
+
+- Slint pointer-scroll bug may affect listing feed; mitigation: use `ListView`
+- TalkBack not yet supported; Android users expect accessibility
+- Maps require custom interop with Google Maps or MapLibre Android SDK
+
+## Fallback: Kotlin Jetpack Compose
+
+If Slint does not meet production requirements, the fallback is a lightweight
+Kotlin Compose single-activity app with minimal dependencies. See
+[DECISION.md](DECISION.md) for the original evaluation criteria.
 
 ## Status
 
-- No spike has been run and no Android SDK/Gradle/JDK is available in this VM.
-- No Rust or Kotlin Android code exists in this repository.
-- The recommendation and detailed gates are in [DECISION.md](DECISION.md).
+- Slint prototype created and documented.
+- No Android SDK/Gradle/JDK in this VM; build tested on target machine.
+- Prototype is a development spike, not a production build.

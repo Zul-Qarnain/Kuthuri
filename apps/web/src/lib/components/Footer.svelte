@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '$lib/i18n';
   import Logo from './Logo.svelte';
 
   const year = new Date().getFullYear();
@@ -12,12 +13,12 @@
       <p class="copyright">© {year} Kuthuri (কুঠুরি). All rights reserved.</p>
     </div>
     <nav class="footer-nav" aria-label="Footer">
-      <a href="/search?kind=rent">Rent</a>
-      <a href="/search?kind=sale">Buy</a>
-      <a href="/#areas">Areas</a>
-      <a href="/#how-it-works">How it works</a>
-      <a href="/owner/new">List your home</a>
-      <a href="/login">Sign in</a>
+      <a href="/search?kind=rent">{$t('nav.rent')}</a>
+      <a href="/search?kind=sale">{$t('nav.buy')}</a>
+      <a href="/#areas">{$t('nav.areas')}</a>
+      <a href="/#how-it-works">{$t('nav.how')}</a>
+      <a href="/owner/new">{$t('nav.list')}</a>
+      <a href="/login">{$t('nav.signin')}</a>
     </nav>
   </div>
 </footer>

@@ -4,8 +4,11 @@
 node_modules/
 .svelte-kit/
 apps/web/build/
+apps/web/test-results/
+apps/web/playwright-report/
 .vercel/
 .wrangler/
 apps/api/dist/
 apps/desktop-gpui/target/
 .DS_Store
+apps/android/target/

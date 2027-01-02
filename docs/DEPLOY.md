@@ -2,7 +2,7 @@
 
 **Updated:** 2027-01-02. These are deployment instructions, not a claim that accounts, domains, or production services have been created.
 
-> **Persistence note:** Node and Vercel select the Drizzle Postgres repository when `DATABASE_URL` is set; unset keeps the seeded in-memory fallback. The current VM has no real Postgres service, so mapping/SSL unit tests pass but live Neon/Supabase/local integration remains unverified. Cloudflare Workers remain on the seeded in-memory store in the supported configuration. Slice 2 did not add a `drizzle-orm/neon-http` path because the current repository is coupled to `NodePgDatabase`, `pg::Pool`, and filesystem migrations; adding one requires a separate Worker-safe repository and bundle validation. Setting `DATABASE_URL` on the current Worker is unsupported. See [`apps/api/README.md`](../apps/api/README.md).
+> **Persistence note:** Node and Vercel select the Drizzle Postgres repository when `DATABASE_URL` is set; Cloudflare Workers select the Neon HTTP repository under the same variable. Unset keeps the seeded in-memory fallback. The current VM has no real Postgres service, so mapping/SSL unit tests and the Worker bundle dry-run pass but live Neon/Supabase/local integration remains unverified. Run `npm run db:migrate` and `npm run db:seed` from Node before enabling the Worker database path; the HTTP driver does not execute filesystem migrations. See [`apps/api/README.md`](../apps/api/README.md).
 
 ## Choose a topology
 
@@ -12,7 +12,7 @@ You can deploy the web app and API to different providers. The API origin is sha
 Web origin  ──HTTPS──> API origin /api/v1
 Native app  ──HTTPS──> API origin /api/v1
 API (Node/Vercel) ──Drizzle Postgres repository──> Neon or Supabase
-API (Worker)      ──seeded in-memory store (not persistent)──> isolate memory
+API (Worker)      ──Neon HTTP when DATABASE_URL is set; otherwise memory──> Postgres/isolate
 Media       ──R2 presigned uploads / local dev disk──> object storage
 ```
 
@@ -22,9 +22,12 @@ Use an API origin such as `https://api.example.com`, not a URL already ending in
 
 | Variable | Where | Value and notes |
 | --- | --- | --- |
-| `PUBLIC_API_URL` | Web build/runtime and native client configuration | API origin only, for example `https://api.example.com`; do not append `/api/v1`. |
+| `PUBLIC_API_URL` | Web build/runtime, native clients, and optionally API | API origin only, for example `https://api.example.com`; do not append `/api/v1`. The API uses it for SSLCommerz callback URLs when set. |
 | `API_URL` | Optional web SSR server environment | Server-only API origin override when `PUBLIC_API_URL` is not suitable for SSR. |
-| `DATABASE_URL` | Node/Vercel API secret environment | Selects the persistent Drizzle Postgres repository for Neon/Supabase/local Postgres. Unset uses the seeded in-memory fallback; do not set it on the current Worker. |
+| `DATABASE_URL` | Node/Vercel/Worker API secret environment | Selects persistent Postgres for Neon/Supabase/local Postgres on Node and Neon HTTP on Workers. Unset uses seeded memory. Migrate/seed from Node before enabling it on a Worker. |
+| `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWD`, `SSLCOMMERZ_SANDBOX` | API secret/environment | SSLCommerz sandbox promotion provider. Unset uses the development mock; production requires configured credentials. |
+| `SMS_API_URL`, `SMS_API_KEY` | API secret/environment | HTTP SMS aggregator for OTP. Production requires a configured provider; development can use the mock. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | API secret/environment | Web Push configuration boundary. Subscription storage works without them; live delivery needs an injected VAPID adapter. |
 | `KUTHURI_JWT_SECRET` | API secret manager/dashboard | Strong random HS256 secret. Store it in Vercel/Cloudflare secrets, never in Git or docs. |
 | `KUTHURI_LOCATION_SALT` | Optional API secret environment | Server-only HMAC salt for public listing location offsets. Defaults to `KUTHURI_JWT_SECRET`; use a separate strong random value for defense in depth. |
 | `CORS_ORIGINS` | API environment | Comma-separated exact browser origins, for example `https://web.example.com`. `KUTHURI_CORS_ORIGINS` is also accepted. |
@@ -102,7 +105,7 @@ npx wrangler deploy
 
 `wrangler.toml` points to `src/worker.ts`. Record the generated `https://<worker>.workers.dev` origin and test `/health` and `/api/v1/health`.
 
-**Storage caveat:** the supported Worker configuration uses the same in-memory store as local development. Do not add `DATABASE_URL` expecting `node:pg` to make the Worker persistent. The Node repository uses `NodePgDatabase` and `pg::Pool`, and migration loading uses Node filesystem APIs; the Worker bundle must keep those Node builtins out of its graph. No Neon HTTP driver path was added in Slice 2 because that would require a separate Worker-safe repository and a new Wrangler build check. Local-disk uploads are also Node-only. A future D1 repository needs a SQLite-flavored migration, or a separately validated Cloudflare-compatible Postgres driver.
+**Persistent Worker storage:** without `DATABASE_URL`, the Worker uses the same in-memory store as local development. For persistence, first run `npm run db:migrate` and `npm run db:seed` from Node/Vercel against Neon, then add `DATABASE_URL` with `npx wrangler secret put DATABASE_URL`. The Worker selects `NeonStore` through `drizzle-orm/neon-http`; it does not import `node:pg`, `node:fs`, or other Node builtins. The HTTP driver does not run the multi-statement migration files, so migrating from Node first is mandatory. Local-disk uploads remain Node-only. A D1 deployment still needs a separate SQLite-flavored repository and migration.
 
 ### 2. Build and deploy the SvelteKit app to Pages
 
@@ -137,7 +140,7 @@ Cloudflare's current SvelteKit guide also supports Workers Static Assets; that i
    ```
 
    The value above is a placeholder, not a credential to commit. The server also applies migrations and the idempotent seed when `PostgresStore` initializes; `npm run db:push` remains available for Drizzle tooling.
-4. Add the same value to the Node/Vercel API deployment's secret environment variables to select the persistent repository. Verify a listing write and read after deployment; live integration was not tested in the development VM.
+4. Add the same value to the Node/Vercel API deployment's secret environment variables to select the persistent repository. For a Worker, also add it with `npx wrangler secret put DATABASE_URL` after running the migrations above. Verify a listing write and read after deployment; live integration was not tested in the development VM.
 
 Neon's current free plan includes quotas for projects, branches, compute, storage, and network transfer; see the limits table below. Scale-to-zero and connection pooling affect latency and connection behavior.
 
@@ -145,8 +148,8 @@ Neon's current free plan includes quotas for projects, branches, compute, storag
 
 1. Create a Supabase project and open **Project Settings > Database > Connect**.
 2. Choose the connection string appropriate for serverless/pooled use and store the database password in the API secret manager.
-3. Apply `apps/api/src/db/migrations/0001_init.sql` through the Supabase SQL editor, or run `npm run db:migrate` and `npm run db:seed` from `apps/api` with `DATABASE_URL` set.
-4. Configure the Node/Vercel deployment's `DATABASE_URL` to select the persistent `PostgresStore`, then verify reads and writes. Do not configure it on the current Cloudflare Worker.
+3. Apply `apps/api/src/db/migrations/0001_init.sql` and `0002_phase3.sql` through the Supabase SQL editor, or run `npm run db:migrate` and `npm run db:seed` from `apps/api` with `DATABASE_URL` set.
+4. Configure the Node/Vercel deployment's `DATABASE_URL` to select the persistent `PostgresStore`, or the Worker secret to select `NeonStore`, then verify reads and writes.
 
 Supabase free projects can be paused after inactivity, and database size/egress/MAU quotas apply; see the current pricing source below.
 
@@ -169,7 +172,7 @@ These figures were read from official provider pages on 2027-01-01. They can cha
 | Supabase | 2 active projects; projects pause after one week of inactivity; 50,000 MAU; 500 MB database; shared CPU/500 MB RAM; 5 GB egress; 5 GB cached egress; 1 GB file storage; unlimited API requests | [Supabase pricing](https://supabase.com/pricing) |
 | Vercel Hobby | 100 GB/month fast data transfer; 10 GB origin transfer; 1M CDN requests; 1M function invocations; 4 CPU-hours; 360 GB-hours memory; 300s maximum function duration; 200 projects; 100 deployments/day; 50 domains/project; 64 KB total environment variables/deployment | [Vercel Hobby plan](https://vercel.com/docs/plans/hobby) |
 
-Free tiers are not a persistence or availability guarantee. Monitor function errors, Worker CPU limits, database connections, egress, and build usage. The seeded in-memory fallback and current Worker can lose state between processes/isolates even when a provider quota has not been reached. Use the Node/Vercel Postgres path for persistent deployments only after its real-database smoke test passes; the current Worker is not persistent.
+Free tiers are not a persistence or availability guarantee. Monitor function errors, Worker CPU limits, database connections, egress, and build usage. The seeded in-memory fallback can lose state between processes/isolates even when a provider quota has not been reached. Use the Node/Vercel Postgres path or the migrated Neon HTTP Worker path for persistent deployments only after the relevant real-database smoke test passes. Live SSLCommerz, SMS, VAPID, and FCM delivery still require their respective production adapters and credentials.
 
 ## Additional primary sources
 
